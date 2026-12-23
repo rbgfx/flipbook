@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Speed up GIF reading and changed-region detection.
+- Speed up GIF output of frames with large areas of one color or few changes, such as screen recordings.
 - Write only the changed pixels of each GIF and APNG frame. Files with small changes spread over the canvas become several times smaller, and dithered GIF backgrounds no longer shimmer.
 - Decode transparent GIF pixels as transparent when the background color index differs from the transparent index.
 - Clear disposed GIF frames and uncovered canvas areas to transparent, as browsers do. Opaque frames used the background color.

@@ -36,19 +36,23 @@ module Flipbook
       [left, rows.first, right - left + 1, rows.last - rows.first + 1]
     end
 
+    # Most frames repeat rows, and a row without a zero byte has no transparent pixel.
     def transparent?(image)
-      row_size = image.width * 4
       alphas = "x3C" * image.width
-      bytes = image.bytes
-      (0...image.height).any? { |y| bytes.unpack(alphas, offset: y * row_size).include?(0) }
+      rows(image).uniq.any? { |row| row.include?("\0") && row.unpack(alphas).include?(0) }
     end
 
     # Crops the current frame and makes the pixels that did not change transparent.
     def changes(previous, current, rectangle)
-      before = crop(previous, rectangle).bytes.unpack("N*")
-      after = crop(current, rectangle).bytes.unpack("N*")
-      pixels = after.each_with_index.map { |pixel, index| pixel == before[index] ? 0 : pixel }
-      Tessel::Image.from_rgba(rectangle[2], rectangle[3], pixels.pack("N*"))
+      clear = "\0".b * (rectangle[2] * 4)
+      pixels = rows(crop(previous, rectangle)).zip(rows(crop(current, rectangle))).map do |old, new|
+        old == new ? clear : new.unpack("N*").zip(old.unpack("N*")).map! { |after, before| after == before ? 0 : after }.pack("N*")
+      end
+      Tessel::Image.from_rgba(rectangle[2], rectangle[3], pixels.join)
+    end
+
+    def rows(image)
+      image.bytes.unpack("a#{image.width * 4}" * image.height)
     end
 
     def crop(image, rectangle)
