@@ -39,6 +39,11 @@ module Flipbook
       end
     end
 
+    # Browsers play a zero delay at 1/10 second, and the writers reject it.
+    def decoded(numerator, denominator)
+      numerator.zero? ? Rational(1, 10) : Rational(numerator, denominator)
+    end
+
     def rational(value)
       raise TypeError, "delay and fps must be numeric" unless value.is_a?(Numeric)
 

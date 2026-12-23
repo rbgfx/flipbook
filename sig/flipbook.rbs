@@ -3,6 +3,13 @@ module Flipbook
 
   def self.write: (String path, Array[Tessel::Image] frames, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?, ?loop: bool | Integer, ?colors: Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]], ?dither: Symbol, ?optimize: bool) -> String
   def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
+  def self.read_animation: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Animation
+
+  class Animation < Struct[untyped]
+    attr_accessor frames: Array[Tessel::Image]
+    attr_accessor delays: Array[Rational]
+    attr_accessor loop: bool | Integer
+  end
 
   module Timing
     def self.delays: (Integer count, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?, ?warn_short: bool) -> Array[Rational]
@@ -10,6 +17,14 @@ module Flipbook
   end
 
   module APNG
+    class Reader
+      attr_reader delays: Array[Rational]
+      attr_reader loop_setting: bool | Integer
+      def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
+      def initialize: (String bytes, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> void
+      def read: () -> Array[Tessel::Image]
+    end
+
     class Writer
       def self.open: (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?optimize: bool) { (Writer) -> void } -> String
       def add: (Tessel::Image image, delay: Numeric) -> Writer
@@ -25,6 +40,8 @@ module Flipbook
     end
 
     class Reader
+      attr_reader delays: Array[Rational]
+      attr_reader loop_setting: bool | Integer
       def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
       def read: () -> Array[Tessel::Image]
     end

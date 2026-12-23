@@ -3,6 +3,8 @@
 module Flipbook
   module GIF
     class Reader
+      attr_reader :delays, :loop_setting
+
       def self.read(path, max_pixels: 16_384 * 16_384, max_frames: 10_000, max_total_pixels: 100_000_000)
         new(File.binread(path), max_pixels:, max_frames:, max_total_pixels:).read
       end
@@ -26,6 +28,8 @@ module Flipbook
         @global_palette = read_palette(1 << ((packed & 7) + 1)) if (packed & 0x80).positive?
         @background = palette_color(@global_palette, background_index)
         @frames = []
+        @delays = []
+        @loop_setting = false
         @canvas = Tessel::Image.new(@width, @height, fill: @background)
         @control = default_control
         @previous_disposal = nil
@@ -64,6 +68,12 @@ module Flipbook
           raise Error, "unsupported GIF disposal method" if disposal > 3
 
           @control = { delay: delay, disposal:, transparent: (packed & 1).positive? ? transparent_index : nil }
+        when 0xff
+          data = read_sub_blocks
+          if data.start_with?("NETSCAPE2.0\x01") && data.bytesize >= 14
+            count = data.unpack1("v", offset: 12)
+            @loop_setting = count.zero? || count
+          end
         when 0x01
           skip_sub_blocks # fixed plain-text header and text data are both sub-blocks
         else
@@ -116,6 +126,7 @@ module Flipbook
         end
         @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.pack("N*")), left, top, blend: :copy)
         @frames << @canvas.dup
+        @delays << Timing.decoded(@control[:delay], 100)
         background = if transparent
           [0, 0, 0, 0]
         else

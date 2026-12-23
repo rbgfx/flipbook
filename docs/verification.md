@@ -1,6 +1,6 @@
 # File verification
 
-The test suite checks GIF LZW code-width growth and dictionary resets, frame composition and disposal, resource limits, frame timing, transparent palette entries, cropped frame bounds, APNG sequence numbers, and PNG chunk CRCs.
+The test suite checks GIF LZW code-width growth and dictionary resets, frame composition and disposal, resource limits, frame timing, transparent palette entries, cropped frame bounds, APNG sequence numbers, and PNG chunk CRCs. It also checks APNG frame blending, disposal, and malformed input.
 
 For an independent local check, install ImageMagick, FFmpeg, or gifsicle and inspect sample output:
 

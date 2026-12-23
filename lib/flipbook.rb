@@ -9,11 +9,14 @@ require_relative "flipbook/gif/bit_writer"
 require_relative "flipbook/gif/lzw"
 require_relative "flipbook/gif/reader"
 require_relative "flipbook/gif/writer"
+require_relative "flipbook/apng/reader"
 require_relative "flipbook/apng/writer"
 require_relative "flipbook/diff"
 
 module Flipbook
   class Error < StandardError; end
+
+  Animation = Struct.new(:frames, :delays, :loop, keyword_init: true)
 
   module_function
 
@@ -38,7 +41,13 @@ module Flipbook
   end
 
   def read(path, **options)
-    GIF::Reader.read(path, **options)
+    read_animation(path, **options).frames
+  end
+
+  def read_animation(path, **options)
+    bytes = File.binread(path)
+    reader = (bytes.start_with?(Tessel::SIGNATURE) ? APNG::Reader : GIF::Reader).new(bytes, **options)
+    Animation.new(frames: reader.read, delays: reader.delays, loop: reader.loop_setting)
   end
 
   def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)

@@ -170,6 +170,91 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_read_animation_round_trips_apng_frames_delays_and_loop
+    first = Tessel::Image.new(4, 3, fill: [255, 0, 0, 255])
+    second = first.dup
+    second[2, 1] = [0, 0, 0, 0]
+    third = second.dup
+    third[0, 2] = [0, 0, 255, 255]
+    delays = [Rational(1, 30), Rational(2, 1), Rational(1, 4)]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "animation.png")
+      { true => true, false => false, 1 => false, 3 => 3 }.each do |written, read|
+        Flipbook.write(path, [first, second, third], delay: delays, loop: written)
+        animation = Flipbook.read_animation(path)
+
+        assert_equal [first, second, third].map(&:bytes), animation.frames.map(&:bytes)
+        assert_equal delays, animation.delays
+        assert_equal read, animation.loop
+      end
+      assert_equal 3, Flipbook.read(path).length
+    end
+  end
+
+  def test_read_animation_reports_gif_delays_and_loop
+    frames = [solid([255, 0, 0, 255]), solid([0, 0, 255, 255])]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "animation.gif")
+      { true => true, false => false, 5 => 5 }.each do |written, read|
+        Flipbook.write(path, frames, delay: [0.25, 1.5], loop: written)
+        animation = Flipbook.read_animation(path)
+
+        assert_equal frames.map(&:bytes), animation.frames.map(&:bytes)
+        assert_equal [Rational(1, 4), Rational(3, 2)], animation.delays
+        assert_equal read, animation.loop
+      end
+
+      bytes = File.binread(path)
+      bytes[bytes.index("!\xF9\x04".b) + 4, 2] = "\0\0"
+      File.binwrite(path, bytes)
+      assert_equal [Rational(1, 10), Rational(3, 2)], Flipbook.read_animation(path).delays
+    end
+  end
+
+  def test_apng_reader_applies_blend_and_disposal
+    red = [255, 0, 0, 255]
+    blue = [0, 0, 255, 255]
+    clear = [0, 0, 0, 0]
+    frames = [
+      [0, 0, 0, 0, [red, red, red]],
+      [1, 0, 2, 1, [clear, blue]],
+      [0, 0, 1, 0, [blue]],
+      [1, 0, 0, 0, [clear]]
+    ]
+    bytes = apng(3, 1, frames)
+
+    images = Flipbook::APNG::Reader.new(bytes).read
+
+    assert_equal [[red, red, red], [red, red, blue], [blue, red, red], [clear, clear, red]],
+                 images.map { |image| 3.times.map { |x| image[x, 0] } }
+  end
+
+  def test_apng_reader_skips_a_default_image_outside_the_animation
+    bytes = apng(1, 1, [[0, 0, 0, 0, [[0, 0, 255, 255]]]], default: [[255, 0, 0, 255]])
+
+    assert_equal [[0, 0, 255, 255]], Flipbook::APNG::Reader.new(bytes).read.map { |image| image[0, 0] }
+  end
+
+  def test_apng_reader_rejects_malformed_and_over_limit_files
+    image = [[255, 0, 0, 255]]
+    valid = apng(1, 1, [[0, 0, 0, 0, image], [0, 0, 0, 0, image]])
+    corrupted = valid.dup
+    corrupted.setbyte(valid.index("fcTL") + 8, 9)
+
+    [
+      valid.byteslice(0, valid.bytesize - 1),
+      corrupted,
+      apng(1, 1, [[1, 0, 0, 0, image]]),
+      apng(1, 1, [[0, 0, 3, 0, image]]),
+      apng(1, 1, [[0, 0, 0, 0, image + image]]),
+      Tessel::PNG.encode(solid([255, 0, 0, 255]))
+    ].each { |bytes| assert_raise(Flipbook::Error) { Flipbook::APNG::Reader.new(bytes).read } }
+    { max_frames: 1, max_total_pixels: 1 }.each do |limit, value|
+      assert_raise(Flipbook::Error) { Flipbook::APNG::Reader.new(valid, limit => value).read }
+    end
+    assert_raise(Flipbook::Error) { Flipbook::APNG::Reader.new(apng(2, 1, [[0, 0, 0, 0, image + image]]), max_pixels: 1).read }
+  end
+
   def test_apng_streaming_falls_back_for_non_seekable_io
     writer_io = Class.new do
       attr_reader :bytes
@@ -264,6 +349,20 @@ class FlipbookTest < Test::Unit::TestCase
 
   def solid(color)
     Tessel::Image.new(2, 1, fill: color)
+  end
+
+  # Each frame is [x, y, disposal, blend, pixels] and one pixel row high.
+  def apng(width, height, frames, default: nil)
+    data = ->(pixels) { Zlib::Deflate.deflate("\0".b + pixels.flatten.pack("C*")) }
+    chunks = [["IHDR", [width, height, 8, 6, 0, 0, 0].pack("N2C5")], ["acTL", [frames.length, 0].pack("N2")]]
+    chunks << ["IDAT", data.call(default)] if default
+    sequence = -1
+    frames.each_with_index do |(x, y, disposal, blend, pixels), index|
+      size = [pixels.length, width].min
+      chunks << ["fcTL", [sequence += 1, size, 1, x, y, 1, 10, disposal, blend].pack("N5n2C2")]
+      chunks << (index.zero? && !default ? ["IDAT", data.call(pixels)] : ["fdAT", [sequence += 1].pack("N") + data.call(pixels)])
+    end
+    (chunks << ["IEND", ""]).each_with_object(Tessel::SIGNATURE.dup) { |(type, body), png| Tessel::PNG::Chunk.write(png, type, body) }
   end
 
   def unwrap_sub_blocks(bytes)

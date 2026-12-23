@@ -8,7 +8,7 @@ Gem::Specification.new do |spec|
   spec.authors = ["Yudai Takada"]
   spec.email = ["t.yudai92@gmail.com"]
   spec.summary = "Write and read animated GIF and APNG files in Ruby"
-  spec.description = "Flipbook encodes optimized GIF and APNG animations and reads composited GIF frames from Tessel images."
+  spec.description = "Flipbook encodes optimized GIF and APNG animations and reads composited frames as Tessel images."
   spec.homepage = "https://github.com/rbgfx/flipbook"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.1.0"
