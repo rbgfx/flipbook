@@ -10,6 +10,7 @@
 - Read GIF files whose transparent index is outside the palette.
 - Keep the GIF writer usable after it rejects a frame with an excessive delay.
 - Accept transparent frames in `Flipbook.write` with `palette: :per_frame`.
+- Accept an `Enumerator` or another `Enumerable` in `Flipbook.write`, and write its frames one at a time without keeping them in memory.
 - Add `Flipbook.read_animation`, which returns frames with their delays and loop setting.
 - Read APNG files with `Flipbook.read` and `Flipbook.read_animation`.
 - Edit animations with `Animation#slice`, `speed`, `reverse`, `resize`, and `write`.

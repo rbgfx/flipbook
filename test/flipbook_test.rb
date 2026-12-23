@@ -39,6 +39,64 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_write_takes_frames_one_at_a_time_from_an_enumerator
+    frame = ->(index) { Tessel::Image.new(20, 10, fill: "#204060").fill_rect(index, 2, 3, 3, [255, index, 0, 255]) }
+    images = Array.new(40, &frame)
+    alive = []
+    generated = Enumerator.new do |frames|
+      40.times do |index|
+        frames << frame.call(index)
+        GC.start if (index % 10).zero?
+        alive << ObjectSpace.each_object(Tessel::Image).count if (index % 10).zero?
+      end
+    end
+
+    Dir.mktmpdir do |directory|
+      %w[gif apng].each do |extension|
+        path = File.join(directory, "stream.#{extension}")
+        alive.clear
+        assert_equal path, Flipbook.write(path, generated, fps: 25)
+        assert_operator alive.max - images.length, :<, 25
+        assert_equal images.map(&:bytes), Flipbook.read(path).map(&:bytes)
+
+        delays = [Rational(1, 10), Rational(1, 5), Rational(3, 10)]
+        Flipbook.write(path, images.lazy.first(3).each_entry, delay: delays, loop: 2)
+        assert_equal [delays, 2], Flipbook.read_animation(path).then { |animation| [animation.delays, animation.loop] }
+      end
+    end
+  end
+
+  def test_streamed_gif_frames_can_share_a_palette
+    images = [solid([255, 0, 0, 255]), solid([0, 0, 0, 0])]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "shared.gif")
+      Flipbook.write(path, images.each, fps: 10, palette: [[255, 0, 0], [0, 0, 255]])
+      assert_equal images.map(&:bytes), Flipbook.read(path).map(&:bytes)
+      error = assert_raise(ArgumentError) { Flipbook.write(path, images.each, fps: 10, palette: :global) }
+      assert_include error.message, "needs all frames"
+    end
+  end
+
+  def test_failed_streams_keep_the_old_file_and_leave_nothing_behind
+    image = solid([255, 0, 0, 255])
+    broken = Enumerator.new { |frames| frames << image; raise "camera unplugged" }
+    Dir.mktmpdir do |directory|
+      %w[gif apng].each do |extension|
+        path = File.join(directory, "kept.#{extension}")
+        File.write(path, "old")
+        assert_raise(RuntimeError) { Flipbook.write(path, broken, fps: 10) }
+        assert_raise(ArgumentError) { Flipbook.write(path, [].each, fps: 10) }
+        assert_raise(ArgumentError) { Flipbook.write(path, [image, Tessel::Image.new(9, 9)].each, fps: 10) }
+        assert_raise(ArgumentError) { Flipbook.write(path, [image, image].each, delay: [0.1]) }
+        assert_raise(ArgumentError) { Flipbook.write(path, [image, image].each, delay: [0.1, 0.1, 0.1]) }
+        assert_raise(TypeError) { Flipbook.write(path, [image, :frame].each, fps: 10) }
+        assert_equal "old", File.read(path)
+      end
+      assert_equal %w[kept.apng kept.gif], Dir.children(directory).sort
+    end
+    assert_raise(TypeError) { Flipbook.write("frames.gif", image, fps: 10) }
+  end
+
   def test_gif_delta_frames_are_cropped_and_identical_frames_round_trip
     first = Tessel::Image.new(8, 6, fill: [10, 20, 30, 255])
     second = first.dup

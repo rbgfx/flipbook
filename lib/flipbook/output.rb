@@ -25,6 +25,10 @@ module Flipbook
       raise
     end
 
+    def discard(writer)
+      writer.instance_variable_get(:@io).close!
+    end
+
     def finish(io, target, mode)
       io.close unless io.closed?
       File.chmod(mode, io.path)

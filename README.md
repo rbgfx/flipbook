@@ -54,13 +54,35 @@ Flipbook.write("frames.gif", frames, fps: 12)
 
 Use `delay:` in seconds instead of `fps:`. It accepts one duration or one duration per frame; `Rational(1, 30)` avoids floating-point timing drift. GIF delays use cumulative centisecond rounding. Viewers may lengthen delays below 1/50 second.
 
-For streaming GIF output, choose a per-frame palette:
+### Stream a long animation
+
+An array keeps every frame in memory. Pass an `Enumerator` instead, and `write` takes one frame at a time and forgets it after the next one:
+
+~~~ruby
+frames = Enumerator.new do |list|
+  600.times do |index|
+    image = Tessel::Image.new(320, 240, fill: "#101827")
+    image.fill_rect(index % 320, 100, 32, 32, "#38bdf8")
+    list << image
+  end
+end
+
+Flipbook.write("long.gif", frames, fps: 30)
+~~~
+
+This works for GIF and APNG, and with any other `Enumerable`, such as `paths.lazy.map { |path| Tessel.read(path) }`. A global GIF palette needs all frames first, so streamed GIF frames have a palette each unless you pass your own list of colors as `palette:`.
+
+When the frames come from your own loop, add them to a writer:
 
 ~~~ruby
 Flipbook::GIF::Writer.open("recording.gif", width: 320, height: 240, palette: :per_frame) do |writer|
   writer.add(frame, delay: Rational(1, 30))
 end
 ~~~
+
+`Flipbook::APNG::Writer.open` works the same way without a palette.
+
+### APNG and frame optimization
 
 Use a `.png` or `.apng` path for full-color animation. The first frame remains a valid PNG for viewers that do not animate APNG:
 
@@ -111,7 +133,7 @@ Flipbook.read_animation("animation.gif")
 
 ### API contracts
 
-- `Flipbook.write(path, frames, fps: or delay:)` requires one or more same-sized `Tessel::Image` objects and a `.gif`, `.png`, or `.apng` output path.
+- `Flipbook.write(path, frames, fps: or delay:)` requires an array or another `Enumerable` of one or more same-sized `Tessel::Image` objects and a `.gif`, `.png`, or `.apng` output path.
 - `GIF::Writer#add` raises `TypeError` for non-image frames and `ArgumentError` for invalid dimensions or timing.
 - `APNG::Writer#add` accepts positive numeric delays in seconds and raises for frames that do not match the canvas dimensions.
 - `Flipbook.read(path)` returns fully composited GIF or APNG frames. It raises `Flipbook::Error` for malformed streams, for PNG files without animation, and for files over its configured limits.

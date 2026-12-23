@@ -20,14 +20,20 @@ module Flipbook
 
   module_function
 
-  def write(path, frames, fps: nil, delay: nil, loop: true, colors: 256, palette: :global, dither: :floyd_steinberg, optimize: true)
-    raise TypeError, "frames must be an array of Tessel::Image values" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
-    raise ArgumentError, "at least one frame is required" if frames.empty?
-    raise ArgumentError, "frame dimensions must match" unless frames.all? { |frame| frame.width == frames.first.width && frame.height == frames.first.height }
-
+  # The default palette is :global for an array and :per_frame for any other Enumerable, which is written frame by frame.
+  def write(path, frames, fps: nil, delay: nil, loop: true, colors: 256, palette: nil, dither: :floyd_steinberg, optimize: true)
     extension = File.extname(String(path)).downcase
     raise ArgumentError, "output path must end in .gif, .png, or .apng" unless %w[.gif .png .apng].include?(extension)
 
+    if frames.is_a?(Enumerable) && !frames.is_a?(Array)
+      options = extension == ".gif" ? { colors:, dither:, **stream_palette(palette) } : {}
+      return write_stream(extension == ".gif" ? GIF::Writer : APNG::Writer, path, frames, fps:, delay:, loop:, optimize:, **options)
+    end
+    raise TypeError, "frames must be an array or another Enumerable of Tessel::Image values" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
+    raise ArgumentError, "at least one frame is required" if frames.empty?
+    raise ArgumentError, "frame dimensions must match" unless frames.all? { |frame| frame.width == frames.first.width && frame.height == frames.first.height }
+
+    palette ||= :global
     delays = Timing.delays(frames.length, fps:, delay:, warn_short: extension == ".gif")
     if extension == ".gif"
       write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)
@@ -80,4 +86,36 @@ module Flipbook
   end
   private_class_method :write_gif
 
+  # Holds only the frames that the writer compares, so a long animation needs little memory.
+  def write_stream(writer_class, path, frames, fps:, delay:, **options)
+    delays = Timing.delays(delay.is_a?(Array) ? delay.length : 1, fps:, delay:, warn_short: false)
+    writer = nil
+    count = 0
+    frames.each_entry do |frame|
+      raise TypeError, "frames must be Tessel::Image values" unless frame.is_a?(Tessel::Image)
+
+      writer ||= writer_class.open(path, width: frame.width, height: frame.height, **options)
+      writer.add(frame, delay: delay.is_a?(Array) ? delays[count] || raise(ArgumentError, "delay count must match frame count") : delays.first)
+      count += 1
+    end
+    raise ArgumentError, "at least one frame is required" unless writer
+    raise ArgumentError, "delay count must match frame count" if delay.is_a?(Array) && delay.length != count
+
+    writer.close
+    writer = nil
+    path
+  ensure
+    Output.discard(writer) if writer
+  end
+  private_class_method :write_stream
+
+  def stream_palette(palette)
+    return { palette: palette || :per_frame } if palette.nil? || palette == :per_frame
+    raise ArgumentError, "a :global palette needs all frames; pass an array of frames, palette: :per_frame, or an RGB array" if palette == :global
+    raise ArgumentError, "palette must be :global, :per_frame, or an RGB array" unless palette.is_a?(Array)
+    return { palette: } if palette.length >= 256
+
+    { palette: palette + [[0, 0, 0]], transparent_index: palette.length }
+  end
+  private_class_method :stream_palette
 end
