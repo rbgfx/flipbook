@@ -42,10 +42,8 @@ module Flipbook
   end
 
   def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)
-    has_transparency = frames.any? { |frame| frame.bytes.unpack("N*").any? { |pixel| pixel.nobits?(0xff) } }
-    transparent = has_transparency
+    transparent = frames.any? { |frame| frame.bytes.unpack("N*").any? { |pixel| pixel.nobits?(0xff) } }
     global_palette = if palette == :per_frame
-      raise ArgumentError, "per-frame palettes cannot preserve transparency across frames" if has_transparency
       :per_frame
     elsif palette == :global
       opaque_count = transparent ? [colors - 1, 1].max : colors

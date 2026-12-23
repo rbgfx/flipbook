@@ -5,6 +5,7 @@
 - Speed up GIF reading and changed-region detection.
 - Decode transparent GIF pixels as transparent when the background color index differs from the transparent index.
 - Keep the GIF writer usable after it rejects a frame with an excessive delay.
+- Accept transparent frames in `Flipbook.write` with `palette: :per_frame`.
 
 ## [0.4.1] - 2026-09-26
 

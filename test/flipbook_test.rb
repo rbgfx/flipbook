@@ -100,6 +100,17 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_write_preserves_transparency_with_per_frame_palettes
+    first = solid([255, 0, 0, 255])
+    second = solid([0, 0, 255, 255])
+    second[0, 0] = [0, 0, 0, 0]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "per-frame.gif")
+      Flipbook.write(path, [first, second], fps: 10, palette: :per_frame)
+      assert_equal [first.bytes, second.bytes], Flipbook.read(path).map(&:bytes)
+    end
+  end
+
   def test_gif_reader_applies_restore_to_previous_disposal
     first = Tessel::Image.new(3, 2, fill: [255, 0, 0, 255])
     second = first.dup
