@@ -45,6 +45,13 @@ end
 Flipbook.write("animation.gif", frames, fps: 30, loop: true)
 ~~~
 
+Turn a folder of images into an animation:
+
+~~~ruby
+frames = Dir["frames/*.png"].sort.map { |path| Tessel.read(path) }
+Flipbook.write("frames.gif", frames, fps: 12)
+~~~
+
 Use `delay:` in seconds instead of `fps:`. It accepts one duration or one duration per frame; `Rational(1, 30)` avoids floating-point timing drift. GIF delays use cumulative centisecond rounding. Viewers may lengthen delays below 1/50 second.
 
 For streaming GIF output, choose a per-frame palette:
