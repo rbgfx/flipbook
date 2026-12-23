@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Speed up GIF reading and changed-region detection.
+- Decode transparent GIF pixels as transparent when the background color index differs from the transparent index.
 
 ## [0.4.1] - 2026-09-26
 

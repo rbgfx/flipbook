@@ -74,6 +74,20 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_reader_keeps_transparency_when_background_uses_another_color
+    transparent = Tessel::Image.new(2, 1, fill: [255, 0, 0, 255])
+    transparent[1, 0] = [0, 0, 0, 0]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "background.gif")
+      Flipbook.write(path, [transparent, transparent], fps: 10)
+      bytes = File.binread(path)
+      bytes.setbyte(11, 0)
+      File.binwrite(path, bytes)
+
+      assert_equal [transparent.bytes, transparent.bytes], Flipbook.read(path).map(&:bytes)
+    end
+  end
+
   def test_gif_reader_applies_restore_to_previous_disposal
     first = Tessel::Image.new(3, 2, fill: [255, 0, 0, 255])
     second = first.dup

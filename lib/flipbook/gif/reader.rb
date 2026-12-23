@@ -24,7 +24,6 @@ module Flipbook
         raise Error, "invalid GIF dimensions" if @width.zero? || @height.zero? || @width * @height > @max_pixels
 
         @global_palette = read_palette(1 << ((packed & 7) + 1)) if (packed & 0x80).positive?
-        @background_index = background_index
         @background = palette_color(@global_palette, background_index)
         @frames = []
         @canvas = Tessel::Image.new(@width, @height, fill: @background)
@@ -104,8 +103,7 @@ module Flipbook
         raise Error, "GIF total pixel limit exceeded" if (@frames.length + 1) * @width * @height > @max_total_pixels
         restore = @canvas.dup if disposal == 3
         transparent = @control[:transparent]
-        transparent_background = transparent && (!@global_palette || transparent == @background_index)
-        @canvas.clear([0, 0, 0, 0]) if @frames.empty? && transparent_background
+        @canvas.clear([0, 0, 0, 0]) if @frames.empty? && transparent
         raise Error, "GIF palette index is out of range" if indices.max >= palette.length
 
         colors = palette.map { |red, green, blue| (red << 24) | (green << 16) | (blue << 8) | 255 }
@@ -118,7 +116,7 @@ module Flipbook
         end
         @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.pack("N*")), left, top, blend: :copy)
         @frames << @canvas.dup
-        background = if transparent_background
+        background = if transparent
           [0, 0, 0, 0]
         else
           [*@background, 255]
