@@ -60,7 +60,7 @@ module Flipbook
           warn("Flipbook: delays below 1/50 second may be clamped by GIF viewers")
           @warned_short_delay = true
         end
-        transparent_pixels = image.bytes.unpack("N*").any? { |pixel| pixel.nobits?(0xff) }
+        transparent_pixels = Diff.transparent?(image)
         if @pending_frame
           disposal = (@pending_frame[:transparent] || transparent_pixels) ? 2 : 1
           write_pending(disposal)

@@ -51,7 +51,7 @@ module Flipbook
   end
 
   def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)
-    transparent = frames.any? { |frame| frame.bytes.unpack("N*").any? { |pixel| pixel.nobits?(0xff) } }
+    transparent = frames.any? { |frame| Diff.transparent?(frame) }
     global_palette = if palette == :per_frame
       :per_frame
     elsif palette == :global

@@ -36,6 +36,13 @@ module Flipbook
       [left, rows.first, right - left + 1, rows.last - rows.first + 1]
     end
 
+    def transparent?(image)
+      row_size = image.width * 4
+      alphas = "x3C" * image.width
+      bytes = image.bytes
+      (0...image.height).any? { |y| bytes.unpack(alphas, offset: y * row_size).include?(0) }
+    end
+
     # Crops the current frame and makes the pixels that did not change transparent.
     def changes(previous, current, rectangle)
       before = crop(previous, rectangle).bytes.unpack("N*")
