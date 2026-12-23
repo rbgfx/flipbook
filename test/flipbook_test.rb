@@ -168,7 +168,6 @@ class FlipbookTest < Test::Unit::TestCase
     first = Tessel::Image.new(3, 2, fill: [255, 0, 0, 255])
     second = first.dup
     second[1, 0] = [0, 0, 255, 255]
-    background = [0, 255, 0, 255]
 
     Dir.mktmpdir do |directory|
       path = File.join(directory, "restore.gif")
@@ -179,9 +178,43 @@ class FlipbookTest < Test::Unit::TestCase
       bytes.setbyte(11, 0)
       File.binwrite(path, bytes)
 
-      restored = Tessel::Image.new(3, 2, fill: background)
+      restored = Tessel::Image.new(3, 2)
       restored[1, 0] = [0, 0, 255, 255]
       assert_equal [first.bytes, restored.bytes], Flipbook.read(path).map(&:bytes)
+    end
+  end
+
+  def test_gif_reader_clears_opaque_frames_to_transparent_as_browsers_do
+    first = solid([255, 0, 0, 255])
+    second = first.dup
+    second[1, 0] = [0, 0, 255, 255]
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "clear.gif")
+      Flipbook.write(path, [first, second], fps: 10, palette: [[0, 255, 0], [255, 0, 0], [0, 0, 255]], dither: :none)
+      bytes = File.binread(path)
+      control = bytes.index("!\xF9\x04".b) + 3
+      bytes.setbyte(control, 2 << 2)
+      File.binwrite(path, bytes)
+
+      cleared = Tessel::Image.new(first.width, first.height)
+      cleared[1, 0] = [0, 0, 255, 255]
+      assert_equal [first.bytes, cleared.bytes], Flipbook.read(path).map(&:bytes)
+    end
+  end
+
+  def test_gif_reader_accepts_a_transparent_index_outside_the_palette
+    image = solid([255, 0, 0, 255])
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "index.gif")
+      Flipbook.write(path, [image], fps: 10)
+      bytes = File.binread(path)
+      control = bytes.index("!\xF9\x04".b) + 3
+      bytes.setbyte(control, bytes.getbyte(control) | 1)
+      bytes.setbyte(control + 3, 255)
+      File.binwrite(path, bytes)
+
+      assert_equal [image.bytes], Flipbook.read(path).map(&:bytes)
     end
   end
 

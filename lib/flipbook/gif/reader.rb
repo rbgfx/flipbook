@@ -22,15 +22,15 @@ module Flipbook
         signature = take(6)
         raise Error, "invalid GIF signature" unless %w[GIF87a GIF89a].include?(signature)
 
-        @width, @height, packed, background_index, = take(7).unpack("v2C3")
+        @width, @height, packed = take(7).unpack("v2C")
         raise Error, "invalid GIF dimensions" if @width.zero? || @height.zero? || @width * @height > @max_pixels
 
         @global_palette = read_palette(1 << ((packed & 7) + 1)) if (packed & 0x80).positive?
-        @background = palette_color(@global_palette, background_index)
         @frames = []
         @delays = []
         @loop_setting = false
-        @canvas = Tessel::Image.new(@width, @height, fill: @background)
+        # Browsers ignore the background color and use transparent instead.
+        @canvas = Tessel::Image.new(@width, @height)
         @control = default_control
         @previous_disposal = nil
         @finished = false
@@ -88,7 +88,6 @@ module Flipbook
 
         palette = (packed & 0x80).positive? ? read_palette(1 << ((packed & 7) + 1)) : @global_palette
         raise Error, "GIF frame has no color table" unless palette
-        raise Error, "GIF transparent palette index is out of range" if @control[:transparent] && @control[:transparent] >= palette.length
         minimum_code_size = byte
         raise Error, "invalid GIF LZW code size" unless minimum_code_size.between?(2, 8)
 
@@ -103,7 +102,7 @@ module Flipbook
           previous = @previous_disposal
           case previous[:method]
           when 2
-            @canvas.fill_rect(*previous[:rect], previous[:background])
+            @canvas.fill_rect(*previous[:rect], [0, 0, 0, 0])
           when 3
             @canvas = previous[:restore]
           end
@@ -113,8 +112,8 @@ module Flipbook
         raise Error, "GIF total pixel limit exceeded" if (@frames.length + 1) * @width * @height > @max_total_pixels
         restore = @canvas.dup if disposal == 3
         transparent = @control[:transparent]
-        @canvas.clear([0, 0, 0, 0]) if @frames.empty? && transparent
-        raise Error, "GIF palette index is out of range" if indices.max >= palette.length
+        largest = (indices.uniq - [transparent]).max
+        raise Error, "GIF palette index is out of range" if largest && largest >= palette.length
 
         colors = palette.map { |red, green, blue| (red << 24) | (green << 16) | (blue << 8) | 255 }
         pixels = if transparent
@@ -127,12 +126,7 @@ module Flipbook
         @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.pack("N*")), left, top, blend: :copy)
         @frames << @canvas.dup
         @delays << Timing.decoded(@control[:delay], 100)
-        background = if transparent
-          [0, 0, 0, 0]
-        else
-          [*@background, 255]
-        end
-        @previous_disposal = { method: disposal, rect: [left, top, width, height], background:, restore: }
+        @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
         @control = default_control
       end
 
@@ -150,11 +144,6 @@ module Flipbook
 
       def read_palette(count)
         take(count * 3).unpack("C*").each_slice(3).map(&:freeze)
-      end
-
-      def palette_color(palette, index)
-        color = palette&.[](index)
-        color || [0, 0, 0]
       end
 
       def read_sub_blocks
