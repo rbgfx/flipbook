@@ -56,7 +56,7 @@ module Flipbook
           warn("Flipbook: delays below 1/50 second may be clamped by GIF viewers")
           @warned_short_delay = true
         end
-        transparent_pixels = image.bytes.bytes.each_slice(4).any? { |_, _, _, alpha| alpha.zero? }
+        transparent_pixels = image.bytes.unpack("N*").any? { |pixel| pixel.nobits?(0xff) }
         if @pending_frame
           disposal = (@pending_frame[:transparent] || transparent_pixels) ? 2 : 1
           write_pending(disposal)
@@ -137,8 +137,8 @@ module Flipbook
         indices.each_byte.with_index { |index, offset| indices.setbyte(offset, index + 1) } if @palette_mode == :per_frame
         if pending[:transparent]
           raise ArgumentError, "palette has no transparent entry" unless transparent_index
-          frame.bytes.bytes.each_slice(4).with_index do |(_, _, _, alpha), index|
-            indices.setbyte(index, transparent_index) if alpha.zero?
+          frame.bytes.unpack("N*").each_with_index do |pixel, index|
+            indices.setbyte(index, transparent_index) if pixel.nobits?(0xff)
           end
         end
 

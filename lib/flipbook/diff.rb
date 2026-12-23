@@ -13,24 +13,27 @@ module Flipbook
         raise ArgumentError, "frame dimensions must match"
       end
 
-      left = current.width
-      top = current.height
-      right = -1
-      bottom = -1
       before = previous.bytes
       after = current.bytes
-      current.height.times do |y|
-        current.width.times do |x|
-          offset = (y * current.width + x) * 4
-          next if before.byteslice(offset, 4) == after.byteslice(offset, 4)
-
-          left = x if x < left
-          top = y if y < top
-          right = x if x > right
-          bottom = y if y > bottom
-        end
+      row_size = current.width * 4
+      rows = (0...current.height).select do |y|
+        before.byteslice(y * row_size, row_size) != after.byteslice(y * row_size, row_size)
       end
-      right.negative? ? nil : [left, top, right - left + 1, bottom - top + 1]
+      return nil if rows.empty?
+
+      left = current.width
+      right = -1
+      rows.each do |y|
+        old_row = before.byteslice(y * row_size, row_size).unpack("N*")
+        new_row = after.byteslice(y * row_size, row_size).unpack("N*")
+        first = 0
+        first += 1 while first < left && old_row[first] == new_row[first]
+        left = first
+        last = current.width - 1
+        last -= 1 while last > right && old_row[last] == new_row[last]
+        right = last
+      end
+      [left, rows.first, right - left + 1, rows.last - rows.first + 1]
     end
 
     def crop(image, rectangle)

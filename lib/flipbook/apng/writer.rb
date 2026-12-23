@@ -94,7 +94,7 @@ module Flipbook
         x, y, width, height = rectangle
         frame = rectangle == [0, 0, @width, @height] ? image : image.crop(x, y, width, height)
         numerator, denominator = delay_fraction(delay)
-        alpha = frame.bytes.bytes.each_slice(4).any? { |_, _, _, channel| channel < 255 }
+        alpha = !frame.bytes.unpack("N*").all? { |pixel| pixel.allbits?(0xff) }
         blend = @frame_count.zero? || alpha ? 0 : 1
         control = [@sequence, width, height, x, y].pack("N5") + [numerator, denominator, 0, blend].pack("n2C2")
         write_chunk("fcTL", control)

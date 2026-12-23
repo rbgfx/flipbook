@@ -106,16 +106,17 @@ module Flipbook
         transparent = @control[:transparent]
         transparent_background = transparent && (!@global_palette || transparent == @background_index)
         @canvas.clear([0, 0, 0, 0]) if @frames.empty? && transparent_background
-        indices.each_with_index do |palette_index, index|
-          next if palette_index == transparent
+        raise Error, "GIF palette index is out of range" if indices.max >= palette.length
 
-          color = palette[palette_index]
-          raise Error, "GIF palette index is out of range" unless color
-
-          x = left + index % width
-          y = top + index / width
-          @canvas[x, y] = [*color, 255]
+        colors = palette.map { |red, green, blue| (red << 24) | (green << 16) | (blue << 8) | 255 }
+        pixels = if transparent
+          @canvas.crop(left, top, width, height).bytes.unpack("N*").zip(indices).map do |pixel, index|
+            index == transparent ? pixel : colors[index]
+          end
+        else
+          indices.map { |index| colors[index] }
         end
+        @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.pack("N*")), left, top, blend: :copy)
         @frames << @canvas.dup
         background = if transparent_background
           [0, 0, 0, 0]
@@ -186,24 +187,29 @@ module Flipbook
       def decode(bytes, minimum_code_size, expected_size)
         clear = 1 << minimum_code_size
         ending = clear + 1
-        prefix = Array.new(4096)
-        suffix = Array.new(4096)
-        clear.times { |index| suffix[index] = index }
+        dictionary = Array.new(4096)
+        clear.times { |index| dictionary[index] = index.chr(Encoding::BINARY) }
         next_code = ending + 1
         width = minimum_code_size + 1
-        bit_offset = 0
+        position = 0
+        buffer = 0
+        bits = 0
         previous = nil
-        first = nil
         output = String.new(capacity: expected_size, encoding: Encoding::BINARY)
         ended = false
 
         loop do
-          code = read_code(bytes, bit_offset, width)
-          break unless code
+          while bits < width && position < bytes.bytesize
+            buffer |= bytes.getbyte(position) << bits
+            position += 1
+            bits += 8
+          end
+          break if bits < width
 
-          bit_offset += width
+          code = buffer & ((1 << width) - 1)
+          buffer >>= width
+          bits -= width
           if code == clear
-            clear.times { |index| suffix[index] = index }
             next_code = ending + 1
             width = minimum_code_size + 1
             previous = nil
@@ -214,55 +220,27 @@ module Flipbook
             break
           end
 
-          if code < next_code && suffix[code]
-            entry, first = expand(code, clear, prefix, suffix)
+          if code < next_code
+            entry = dictionary[code]
           elsif code == next_code && previous
-            entry, first = expand(previous, clear, prefix, suffix)
-            entry << first
+            entry = previous + previous.byteslice(0, 1)
           else
             raise Error, "invalid GIF LZW code"
           end
-          output << entry.pack("C*")
+          output << entry
           raise Error, "GIF frame data exceeds its dimensions" if output.bytesize > expected_size
 
           if previous && next_code < 4096
-            prefix[next_code] = previous
-            suffix[next_code] = first
+            dictionary[next_code] = previous + entry.byteslice(0, 1)
             next_code += 1
             width += 1 if next_code == (1 << width) && width < 12
           end
-          previous = code
+          previous = entry
         end
         raise Error, "truncated GIF LZW data" unless ended && output.bytesize == expected_size
 
         output.bytes
       end
-
-      def expand(code, clear, prefix, suffix)
-        stack = []
-        current = code
-        while current >= clear
-          raise Error, "invalid GIF LZW dictionary" unless current < 4096 && suffix[current] && prefix[current]
-
-          stack << suffix[current]
-          current = prefix[current]
-        end
-        stack << current
-        first = current
-        [stack.reverse, first]
-      end
-      private_class_method :expand
-
-      def read_code(bytes, bit_offset, width)
-        return nil if bit_offset + width > bytes.bytesize * 8
-
-        code = 0
-        width.times do |bit|
-          code |= ((bytes.getbyte((bit_offset + bit) / 8) >> ((bit_offset + bit) % 8)) & 1) << bit
-        end
-        code
-      end
-      private_class_method :read_code
     end
   end
 end

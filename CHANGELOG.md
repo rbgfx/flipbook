@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Speed up GIF reading and changed-region detection.
+
 ## [0.4.1] - 2026-09-26
 
 - Preserve existing GIF and APNG files if writing a replacement fails.
