@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Speed up GIF reading and changed-region detection.
+- Write only the changed pixels of each GIF and APNG frame. Files with small changes spread over the canvas become several times smaller, and dithered GIF backgrounds no longer shimmer.
 - Decode transparent GIF pixels as transparent when the background color index differs from the transparent index.
 - Keep the GIF writer usable after it rejects a frame with an excessive delay.
 - Accept transparent frames in `Flipbook.write` with `palette: :per_frame`.

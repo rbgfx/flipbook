@@ -61,7 +61,7 @@ Use a `.png` or `.apng` path for full-color animation. The first frame remains a
 Flipbook.write("animation.png", frames, fps: 30, loop: true)
 ~~~
 
-`optimize: false` writes full-size frames. The default crops each changed frame to its smallest bounding rectangle. GIF cropping is used for opaque frames; APNG cropping preserves alpha changes.
+`optimize: false` writes full-size frames. The default crops each changed frame to its smallest bounding rectangle, and marks the unchanged pixels inside it as transparent so that the previous frame shows through. GIF frames are optimized when they are opaque, and one of the 256 palette entries is kept for transparency; a custom palette of 256 colors is only cropped. APNG cropping preserves alpha changes.
 
 Read GIF and APNG files as full-canvas `Tessel::Image` frames. The reader applies frame offsets, transparency, interlacing, blending, and disposal before returning:
 

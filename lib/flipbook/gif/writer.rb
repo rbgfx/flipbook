@@ -66,12 +66,15 @@ module Flipbook
           write_pending(disposal)
           @canvas_cleared = disposal == 2
         end
-        rectangle = if @optimize && @previous_image && !transparent_pixels && !@canvas_cleared
-          Diff.bounds(@previous_image, image) || [0, 0, 1, 1]
+        if @optimize && @previous_image && !transparent_pixels && !@canvas_cleared
+          rectangle = Diff.bounds(@previous_image, image) || [0, 0, 1, 1]
+          keeps_pixels = @palette_mode == :per_frame || @global_transparent_index
+          frame = keeps_pixels ? Diff.changes(@previous_image, image, rectangle) : Diff.crop(image, rectangle)
         else
-          [0, 0, @width, @height]
+          rectangle = [0, 0, @width, @height]
+          frame = image.dup
         end
-        @pending_frame = { image: image.dup, delay: frame_delay, rectangle:, transparent: transparent_pixels }
+        @pending_frame = { frame:, delay: frame_delay, rectangle:, transparent: transparent_pixels }
         @elapsed = elapsed
         @rounded_delay = target_delay
         @frame_count += 1
@@ -124,22 +127,21 @@ module Flipbook
 
       def write_pending(disposal)
         pending = @pending_frame
-        image = pending[:image]
+        frame = pending[:frame]
         left, top, width, height = pending[:rectangle]
-        frame = if left.zero? && top.zero? && width == @width && height == @height
-          image
-        else
-          image.crop(left, top, width, height)
-        end
-        palette, opaque_palette, transparent_index = frame_palette(image, pending[:transparent])
+        palette, opaque_palette, transparent_index = frame_palette(frame, pending[:transparent])
         indices, = Tessel::Quantize.quantize(frame, palette: opaque_palette, dither: @dither)
         indices.each_byte.with_index { |index, offset| indices.setbyte(offset, index + 1) } if @palette_mode == :per_frame
-        if pending[:transparent]
-          raise ArgumentError, "palette has no transparent entry" unless transparent_index
+        see_through = false
+        if transparent_index
           frame.bytes.unpack("N*").each_with_index do |pixel, index|
-            indices.setbyte(index, transparent_index) if pixel.nobits?(0xff)
+            next unless pixel.nobits?(0xff)
+
+            indices.setbyte(index, transparent_index)
+            see_through = true
           end
         end
+        transparent_index = nil unless see_through || disposal == 2
 
         write_control(pending[:delay], transparent_index, disposal:)
         write_image(left, top, width, height, indices, palette)

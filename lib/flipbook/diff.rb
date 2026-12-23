@@ -36,6 +36,14 @@ module Flipbook
       [left, rows.first, right - left + 1, rows.last - rows.first + 1]
     end
 
+    # Crops the current frame and makes the pixels that did not change transparent.
+    def changes(previous, current, rectangle)
+      before = crop(previous, rectangle).bytes.unpack("N*")
+      after = crop(current, rectangle).bytes.unpack("N*")
+      pixels = after.each_with_index.map { |pixel, index| pixel == before[index] ? 0 : pixel }
+      Tessel::Image.from_rgba(rectangle[2], rectangle[3], pixels.pack("N*"))
+    end
+
     def crop(image, rectangle)
       x, y, width, height = rectangle
       image.crop(x, y, width, height)

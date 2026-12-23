@@ -55,20 +55,24 @@ module Flipbook
     global_palette = if palette == :per_frame
       :per_frame
     elsif palette == :global
-      opaque_count = transparent ? [colors - 1, 1].max : colors
-      opaque = Tessel::Quantize.palette_for(frames, colors: [opaque_count, 2].max).first(opaque_count)
-      transparent ? opaque + [[0, 0, 0]] : opaque
-    elsif palette.is_a?(Array)
-      if transparent
-        raise ArgumentError, "palette needs one free entry for transparency" if palette.length >= 256
-        palette + [[0, 0, 0]]
+      # Unchanged pixels of later frames use the transparent entry too.
+      reserved = transparent || (optimize && frames.length > 1)
+      opaque_count = if transparent
+        [colors - 1, 1].max
       else
-        palette
+        reserved ? [colors, 255].min : colors
       end
+      opaque = Tessel::Quantize.palette_for(frames, colors: [opaque_count, 2].max).first(opaque_count)
+      reserved ? opaque + [[0, 0, 0]] : opaque
+    elsif palette.is_a?(Array)
+      raise ArgumentError, "palette needs one free entry for transparency" if transparent && palette.length >= 256
+
+      reserved = transparent || (optimize && frames.length > 1 && palette.length < 256)
+      reserved ? palette + [[0, 0, 0]] : palette
     else
       raise ArgumentError, "palette must be :global, :per_frame, or an RGB array"
     end
-    transparent_index = global_palette.is_a?(Array) && transparent ? global_palette.length - 1 : nil
+    transparent_index = global_palette.is_a?(Array) && reserved ? global_palette.length - 1 : nil
 
     GIF::Writer.open(path, width: frames.first.width, height: frames.first.height, loop:, palette: global_palette, colors:, dither:, transparent_index:, optimize:) do |writer|
       frames.zip(delays).each { |frame, frame_delay| writer.add(frame, delay: frame_delay) }

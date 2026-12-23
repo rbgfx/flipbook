@@ -56,6 +56,59 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_delta_frames_leave_unchanged_pixels_alone
+    random = Random.new(3)
+    noise = Tessel::Image.from_rgba(24, 24, Array.new(24 * 24) { [40, 90, 200, 30].map { |channel| channel + random.rand(9) }.fill(255, 3) }.flatten.pack("C*"))
+    corners = noise.dup
+    corners[0, 0] = [255, 0, 0, 255]
+    corners[23, 23] = [255, 0, 0, 255]
+
+    { global: 256, per_frame: 16 }.each do |palette, colors|
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "changes.gif")
+        Flipbook.write(path, [noise, corners], fps: 10, palette:, colors:)
+        first, second = Flipbook.read(path)
+        changed = (0...576).reject { |index| first[index % 24, index / 24] == second[index % 24, index / 24] }
+        assert_equal [0, 575], changed, palette
+        assert_equal [255, 0, 0, 255], second[23, 23]
+        single = File.join(directory, "single.gif")
+        Flipbook.write(single, [noise], fps: 10, palette:, colors:)
+        assert_operator File.size(path) - File.size(single), :<, 150
+      end
+    end
+  end
+
+  def test_apng_delta_frames_store_only_changed_pixels
+    random = Random.new(3)
+    noise = Tessel::Image.from_rgba(24, 24, Array.new(24 * 24) { [random.rand(256), random.rand(256), random.rand(256), 255] }.flatten.pack("C*"))
+    corners = noise.dup
+    corners[0, 0] = corners[23, 23] = [255, 0, 0, 255]
+    faded = corners.dup
+    faded[0, 0] = [255, 0, 0, 90]
+    faded[23, 23] = [0, 0, 0, 0]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "changes.png")
+      Flipbook.write(path, [noise, corners, faded, noise], fps: 10)
+      assert_equal [noise, corners, faded, noise].map(&:bytes), Flipbook.read(path).map(&:bytes)
+
+      pair = File.join(directory, "pair.png")
+      Flipbook.write(pair, [noise, corners], fps: 10)
+      single = File.join(directory, "single.png")
+      Flipbook.write(single, [noise], fps: 10)
+      assert_operator File.size(pair) - File.size(single), :<, 200
+    end
+  end
+
+  def test_gif_accepts_a_full_custom_palette
+    palette = Array.new(256) { |index| [index, 255 - index, 0] }
+    frames = [solid([0, 255, 0, 255]), solid([255, 0, 0, 255])]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "full-palette.gif")
+      Flipbook.write(path, frames, fps: 10, palette:, dither: :none)
+      assert_equal frames.map(&:bytes), Flipbook.read(path).map(&:bytes)
+    end
+  end
+
   def test_gif_transparency_clears_previous_frames_for_global_and_streaming_palettes
     first = Tessel::Image.new(4, 3, fill: [255, 0, 0, 255])
     transparent = Tessel::Image.new(4, 3)
@@ -123,6 +176,7 @@ class FlipbookTest < Test::Unit::TestCase
       bytes = File.binread(path)
       control = bytes.index("!\xF9\x04".b) + 3
       bytes.setbyte(control, (bytes.getbyte(control) & 0xe3) | (3 << 2))
+      bytes.setbyte(11, 0)
       File.binwrite(path, bytes)
 
       restored = Tessel::Image.new(3, 2, fill: background)

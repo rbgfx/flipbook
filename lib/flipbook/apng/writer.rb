@@ -96,6 +96,7 @@ module Flipbook
         numerator, denominator = delay_fraction(delay)
         alpha = !frame.bytes.unpack("N*").all? { |pixel| pixel.allbits?(0xff) }
         blend = @frame_count.zero? || alpha ? 0 : 1
+        frame = Diff.changes(@previous_image, image, rectangle) if @optimize && blend == 1
         control = [@sequence, width, height, x, y].pack("N5") + [numerator, denominator, 0, blend].pack("n2C2")
         write_chunk("fcTL", control)
         @sequence += 1
