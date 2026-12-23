@@ -52,6 +52,10 @@ module Flipbook
         raise ArgumentError, "frame dimensions must match the logical screen" unless image.width == @width && image.height == @height
 
         seconds = Timing.duration(delay)
+        elapsed = @elapsed + seconds
+        target_delay = (elapsed * 100).floor
+        frame_delay = target_delay - @rounded_delay
+        raise ArgumentError, "GIF frame delays cannot exceed 655.35 seconds" if frame_delay > 65_535
         if seconds < Rational(1, 50) && !@warned_short_delay
           warn("Flipbook: delays below 1/50 second may be clamped by GIF viewers")
           @warned_short_delay = true
@@ -62,11 +66,6 @@ module Flipbook
           write_pending(disposal)
           @canvas_cleared = disposal == 2
         end
-
-        elapsed = @elapsed + seconds
-        target_delay = (elapsed * 100).floor
-        frame_delay = target_delay - @rounded_delay
-        raise ArgumentError, "GIF frame delays cannot exceed 655.35 seconds" if frame_delay > 65_535
         rectangle = if @optimize && @previous_image && !transparent_pixels && !@canvas_cleared
           Diff.bounds(@previous_image, image) || [0, 0, 1, 1]
         else

@@ -88,6 +88,18 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_writer_stays_usable_after_rejecting_a_delay
+    image = solid([255, 0, 0, 255])
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "rejected.gif")
+      Flipbook::GIF::Writer.open(path, width: 2, height: 1) do |writer|
+        writer.add(image, delay: 0.1)
+        assert_raise(ArgumentError) { writer.add(image, delay: 700) }
+      end
+      assert_equal [image.bytes], Flipbook.read(path).map(&:bytes)
+    end
+  end
+
   def test_gif_reader_applies_restore_to_previous_disposal
     first = Tessel::Image.new(3, 2, fill: [255, 0, 0, 255])
     second = first.dup
