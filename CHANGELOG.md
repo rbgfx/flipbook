@@ -13,6 +13,7 @@
 - Accept an `Enumerator` or another `Enumerable` in `Flipbook.write`, and write its frames one at a time without keeping them in memory.
 - Add `Flipbook.read_animation`, which returns frames with their delays and loop setting.
 - Read APNG files with `Flipbook.read` and `Flipbook.read_animation`.
+- Add `Flipbook.read_images` and `flipbook IMAGE... --fps N -o FILE`, which make an animation from image files.
 - Edit animations with `Animation#slice`, `speed`, `reverse`, `resize`, and `write`.
 - Add a `flipbook` command that edits, converts, and describes GIF and APNG files.
 

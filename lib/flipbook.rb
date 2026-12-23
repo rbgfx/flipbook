@@ -56,6 +56,24 @@ module Flipbook
     Animation.new(frames: reader.read, delays: reader.delays, loop: reader.loop_setting)
   end
 
+  # Makes an animation from still images, one frame per file.
+  def read_images(paths, fps: nil, delay: nil)
+    raise TypeError, "paths must be an array" unless paths.is_a?(Array)
+    raise ArgumentError, "at least one image is required" if paths.empty?
+
+    delays = Timing.delays(paths.length, fps:, delay:, warn_short: false)
+    frames = paths.map do |path|
+      Tessel.read(path)
+    rescue Tessel::DecodeError, Tessel::UnsupportedError, Tessel::LimitError => e
+      raise Error, "#{path}: #{e.message}"
+    end
+    sizes = frames.map { |frame| "#{frame.width}x#{frame.height}" }
+    other = sizes.index { |size| size != sizes.first }
+    raise ArgumentError, "images must have the same size: #{paths[other]} is #{sizes[other]}, but #{paths.first} is #{sizes.first}" if other
+
+    Animation.new(frames:, delays:, loop: true)
+  end
+
   def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)
     transparent = frames.any? { |frame| Diff.transparent?(frame) }
     global_palette = if palette == :per_frame

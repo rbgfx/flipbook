@@ -45,11 +45,11 @@ end
 Flipbook.write("animation.gif", frames, fps: 30, loop: true)
 ~~~
 
-Turn a folder of images into an animation:
+Turn a folder of PNG, PPM, or BMP images of one size into an animation. `read_images` returns an animation that you can [edit](#edit-an-animation), for example to shrink large screenshots:
 
 ~~~ruby
-frames = Dir["frames/*.png"].sort.map { |path| Tessel.read(path) }
-Flipbook.write("frames.gif", frames, fps: 12)
+paths = Dir["frames/*.png"].sort
+Flipbook.read_images(paths, fps: 12).resize(width: 160).write("frames.gif")
 ~~~
 
 Use `delay:` in seconds instead of `fps:`. It accepts one duration or one duration per frame; `Rational(1, 30)` avoids floating-point timing drift. GIF delays use cumulative centisecond rounding. Viewers may lengthen delays below 1/50 second.
@@ -76,7 +76,10 @@ When the frames come from your own loop, add them to a writer:
 
 ~~~ruby
 Flipbook::GIF::Writer.open("recording.gif", width: 320, height: 240, palette: :per_frame) do |writer|
-  writer.add(frame, delay: Rational(1, 30))
+  30.times do |index|
+    image = Tessel::Image.new(320, 240, fill: [index * 8, 24, 39])
+    writer.add(image, delay: Rational(1, 30))
+  end
 end
 ~~~
 
@@ -141,15 +144,16 @@ Flipbook.read_animation("animation.gif")
 
 ## Command line
 
-The `flipbook` command makes the same edits and converts between GIF and APNG:
+The `flipbook` command turns images into an animation, makes the same edits, and converts between GIF and APNG:
 
 ~~~sh
+flipbook frames/*.png --fps 12 --width 160 -o frames.gif
 flipbook info animation.gif
 flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 ~~~
 
-The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

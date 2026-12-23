@@ -539,6 +539,30 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_images_become_an_animation_in_the_order_given
+    Dir.mktmpdir do |directory|
+      paths = [30, 10, 20].map { |red| File.join(directory, "#{red}.png").tap { |path| Tessel::Image.new(4, 2, fill: [red, 0, 0, 255]).write(path) } }
+      output = File.join(directory, "output.gif")
+
+      animation = Flipbook.read_images(paths, delay: [0.1, 0.1, 1])
+      assert_equal [30, 10, 20], animation.frames.map { |frame| frame[0, 0][0] }
+      assert_equal [Rational(6, 5), true], [animation.duration, animation.loop]
+
+      assert_equal ["#{output}\n", "", 0], run_command(*paths, "--fps", "4", "--width", "2", "-o", output)
+      written = Flipbook.read_animation(output)
+      assert_equal [[30, 10, 20], 2, [Rational(1, 4)] * 3], [written.frames.map { |frame| frame[0, 0][0] }, written.frames.first.width, written.delays]
+      assert_equal ["flipbook: images need --fps or --delay", 2], run_command(*paths, "-o", output).then { |_, message, status| [message.lines.first.chomp, status] }
+
+      small = File.join(directory, "small.png")
+      Tessel::Image.new(1, 1).write(small)
+      error = assert_raise(ArgumentError) { Flipbook.read_images([paths.first, small], fps: 4) }
+      assert_equal "images must have the same size: #{small} is 1x1, but #{paths.first} is 4x2", error.message
+      error = assert_raise(Flipbook::Error) { Flipbook.read_images([__FILE__], fps: 4) }
+      assert_equal "#{__FILE__}: unknown image format", error.message
+      assert_raise(ArgumentError) { Flipbook.read_images([], fps: 4) }
+    end
+  end
+
   def test_timing_rejects_invalid_delays
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, fps: 0) }
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, delay: [0.1]) }

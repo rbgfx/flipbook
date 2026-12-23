@@ -6,11 +6,15 @@ require "flipbook"
 
 USAGE = <<~TEXT
   usage: flipbook info FILE
-         flipbook INPUT -o OUTPUT [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--width N] [--height N]
-                  [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
-                  [--dither none|ordered|floyd_steinberg] [--force]
+         flipbook IMAGE... (--fps N | --delay SECONDS) -o OUTPUT [options]
+         flipbook ANIMATION -o OUTPUT [options]
 
-  Reads and writes GIF and APNG files. The output extension (.gif, .png, .apng) selects the format.
+  options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--width N] [--height N]
+           [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
+           [--dither none|ordered|floyd_steinberg] [--force]
+
+  Makes an animation from PNG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
+  The output extension (.gif, .png, .apng) selects the format.
   Frame numbers start at 0. A negative number counts from the end.
 TEXT
 
@@ -27,11 +31,14 @@ def info(path)
 end
 
 edits = {}
+timing = {}
 options = {}
 output = nil
 force = false
 parser = OptionParser.new do |opts|
   opts.on("-o", "--output PATH") { |path| output = path }
+  opts.on("--fps N", Float) { |rate| timing[:fps] = rate }
+  opts.on("--delay SECONDS", Float) { |seconds| timing[:delay] = seconds }
   opts.on("--frames RANGE", /\A(-?\d+)?\.\.(-?\d+)?\z/) { |_, first, last| edits[:frames] = first&.to_i..last&.to_i }
   opts.on("--speed FACTOR", Float) { |factor| edits[:speed] = factor }
   opts.on("--reverse") { edits[:reverse] = true }
@@ -60,11 +67,12 @@ begin
     info(ARGV.last)
     exit
   end
-  usage_error("one input file is required") unless ARGV.length == 1
+  usage_error("an input file is required") if ARGV.empty?
+  usage_error("images need --fps or --delay") if ARGV.length > 1 && timing.empty?
   usage_error("an output path with -o is required") unless output
   abort "flipbook: refusing to overwrite #{output}; use --force" if File.exist?(output) && !force
 
-  animation = Flipbook.read_animation(ARGV.first)
+  animation = timing.empty? ? Flipbook.read_animation(ARGV.first) : Flipbook.read_images(ARGV, **timing)
   animation = animation.slice(edits[:frames]) if edits[:frames]
   animation = animation.speed(edits[:speed]) if edits[:speed]
   animation = animation.reverse if edits[:reverse]

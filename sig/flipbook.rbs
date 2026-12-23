@@ -4,6 +4,7 @@ module Flipbook
   def self.write: (String path, Enumerable[Tessel::Image] frames, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?, ?loop: bool | Integer, ?colors: Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]] | nil, ?dither: Symbol, ?optimize: bool) -> String
   def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
   def self.read_animation: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Animation
+  def self.read_images: (Array[String] paths, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?) -> Animation
 
   class Animation < Struct[untyped]
     attr_accessor frames: Array[Tessel::Image]
