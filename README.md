@@ -8,7 +8,7 @@
   <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-750014.svg" alt="License"></a>
 </p>
 
-[Formats](#formats) · [Installation](#installation) · [API](#api) · [Examples](#examples) · [Development](#development)
+[Formats](#formats) · [Installation](#installation) · [API](#api) · [Command line](#command-line) · [Examples](#examples) · [Development](#development)
 
 ---
 
@@ -85,6 +85,28 @@ Flipbook.write("animation.png", animation.frames, delay: animation.delays, loop:
 
 `delays` holds one `Rational` duration in seconds per frame. A stored delay of zero is reported as 1/10 second, which is how browsers play it.
 
+### Edit an animation
+
+Shorten, speed up, and shrink a recording. Every method returns a new animation:
+
+~~~ruby
+Flipbook.read_animation("animation.gif")
+  .slice(10..40)
+  .speed(1.5)
+  .resize(width: 160)
+  .write("short.gif")
+~~~
+
+- `slice(range)` keeps the frames in a range, counted from 0.
+- `speed(factor)` divides the delays. Browsers slow down frames shorter than 1/50 second, so `speed` drops frames when an animation would become faster than that.
+- `reverse` plays the frames backwards.
+- `resize(width:, height:)` averages the source pixels of each new pixel. Give one side to keep the aspect ratio. Whole-number enlargements keep pixel art sharp.
+- `write(path)` keeps the delays and the loop setting. It takes the other options of `Flipbook.write`, such as `colors:` and `loop:`.
+
+`duration` returns the length in seconds.
+
+### Limits
+
 `max_pixels:`, `max_frames:`, and `max_total_pixels:` can lower the decoder's resource limits for untrusted files.
 
 ### API contracts
@@ -94,6 +116,18 @@ Flipbook.write("animation.png", animation.frames, delay: animation.delays, loop:
 - `APNG::Writer#add` accepts positive numeric delays in seconds and raises for frames that do not match the canvas dimensions.
 - `Flipbook.read(path)` returns fully composited GIF or APNG frames. It raises `Flipbook::Error` for malformed streams, for PNG files without animation, and for files over its configured limits.
 - GIF palette colors are RGB triples of integer channels from 0 to 255. GIF transparency is binary; partial alpha is encoded as an opaque palette color.
+
+## Command line
+
+The `flipbook` command makes the same edits and converts between GIF and APNG:
+
+~~~sh
+flipbook info animation.gif
+flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
+flipbook animation.gif --reverse --no-loop -o reversed.apng
+~~~
+
+The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

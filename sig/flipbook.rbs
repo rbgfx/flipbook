@@ -9,6 +9,12 @@ module Flipbook
     attr_accessor frames: Array[Tessel::Image]
     attr_accessor delays: Array[Rational]
     attr_accessor loop: bool | Integer
+    def write: (String path, ?loop: bool | Integer, ?colors: Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]], ?dither: Symbol, ?optimize: bool) -> String
+    def duration: () -> Rational
+    def slice: (Range[Integer?] range) -> Animation
+    def reverse: () -> Animation
+    def speed: (Numeric factor) -> Animation
+    def resize: (?width: Integer?, ?height: Integer?) -> Animation
   end
 
   module Timing

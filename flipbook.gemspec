@@ -19,6 +19,8 @@ Gem::Specification.new do |spec|
       file == File.basename(__FILE__) || file.start_with?(*%w[bin/ Gemfile .gitignore .github/ test/])
     end
   end
+  spec.bindir = "exe"
+  spec.executables = ["flipbook"]
   spec.require_paths = ["lib"]
   spec.add_dependency "tessel", ">= 0.2.0", "< 1.0"
   spec.add_development_dependency "rake", "~> 13.0"

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "open3"
+require "rbconfig"
 require "test/unit"
 require "tmpdir"
 require "flipbook"
@@ -383,6 +385,102 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_animations_are_cut_reversed_and_written_with_their_timing
+    colors = %w[#100000 #200000 #300000 #400000]
+    animation = Flipbook::Animation.new(frames: colors.map { |color| Tessel::Image.new(2, 1, fill: color) }, delays: [1, 2, 3, 4].map { |tenths| Rational(tenths, 10) }, loop: 3)
+    reds = ->(result) { result.frames.map { |frame| frame[0, 0][0] / 16 } }
+
+    assert_equal 1, animation.duration
+    assert_equal [[2, 3], [Rational(1, 5), Rational(3, 10)], 3], [reds.(animation.slice(1..2)), animation.slice(1..2).delays, animation.slice(1..2).loop]
+    assert_equal [3, 4], reds.(animation.slice(-2..))
+    assert_equal [[4, 3, 2, 1], [4, 3, 2, 1]], [reds.(animation.reverse), animation.reverse.delays.map { |delay| delay * 10 }]
+    assert_equal [1, 2, 3, 4], reds.(animation)
+    assert_raise(ArgumentError) { animation.slice(4..8) }
+    assert_raise(ArgumentError) { animation.slice(9..) }
+    assert_raise(TypeError) { animation.slice(1) }
+
+    Dir.mktmpdir do |directory|
+      %w[a.gif a.png].each do |name|
+        path = File.join(directory, name)
+        assert_equal path, animation.reverse.write(path)
+        saved = Flipbook.read_animation(path)
+        assert_equal [[4, 3, 2, 1], animation.delays.reverse, 3], [reds.(saved), saved.delays, saved.loop]
+      end
+      once = animation.write(File.join(directory, "once.gif"), loop: false)
+      assert_equal false, Flipbook.read_animation(once).loop
+    end
+  end
+
+  def test_speed_scales_delays_and_drops_frames_that_would_be_too_short
+    frames = Array.new(6) { |index| Tessel::Image.new(1, 1, fill: [index, 0, 0, 255]) }
+    animation = ->(delay, count = 6) { Flipbook::Animation.new(frames: frames.first(count), delays: [delay] * count, loop: true) }
+    kept = ->(result) { [result.frames.map { |frame| frame[0, 0][0] }, result.delays] }
+
+    assert_equal [[0, 1, 2, 3, 4, 5], [Rational(1, 20)] * 6], kept.(animation.(Rational(1, 10)).speed(2))
+    assert_equal [[0, 1, 2, 3, 4, 5], [Rational(1, 5)] * 6], kept.(animation.(Rational(1, 10)).speed(0.5))
+    assert_equal [[0, 2, 4], [Rational(1, 40)] * 3], kept.(animation.(Rational(1, 20)).speed(4))
+    assert_equal [[0, 2], [Rational(1, 40), Rational(3, 80)]], kept.(animation.(Rational(1, 20), 5).speed(4))
+    assert_equal [[0], [Rational(3, 500)]], kept.(animation.(Rational(1, 10)).speed(100))
+    assert_equal [[0, 1, 2, 3, 4, 5], [Rational(1, 60)] * 6], kept.(animation.(Rational(1, 60)).speed(1))
+    [0, -1, Float::NAN, Float::INFINITY, "2", nil].each { |factor| assert_raise(ArgumentError) { animation.(1).speed(factor) } }
+  end
+
+  def test_resize_averages_the_area_of_each_new_pixel
+    resize = lambda do |width, *pixels, **size|
+      image = Tessel::Image.from_rgba(width, pixels.length / width, pixels.flatten.pack("C*"))
+      result = Flipbook::Animation.new(frames: [image], delays: [1], loop: true).resize(**size).frames.first
+      [result.width, result.height, result.bytes.unpack("C*").each_slice(4).to_a]
+    end
+    gray = ->(value, alpha = 255) { [value, value, value, alpha] }
+
+    assert_equal [2, 1, [gray.(30), gray.(190)]], resize.(3, gray.(0), gray.(90), gray.(240), width: 2, height: 1)
+    assert_equal [1, 1, [gray.(25)]], resize.(2, gray.(10), gray.(20), gray.(30), gray.(40), width: 1)
+    assert_equal [1, 1, [gray.(25)]], resize.(2, gray.(10), gray.(20), gray.(30), gray.(40), height: 1)
+    # A transparent pixel adds no color, and its edge stays hard unless the source has soft alpha.
+    assert_equal [1, 1, [[200, 0, 0, 255]]], resize.(2, [200, 0, 0, 255], [0, 255, 0, 0], width: 1)
+    assert_equal [1, 1, [[0, 0, 0, 0]]], resize.(3, [200, 0, 0, 255], gray.(9, 0), gray.(9, 0), width: 1)
+    assert_equal [2, 1, [[200, 0, 0, 128], gray.(9, 100)]], resize.(4, [200, 0, 0, 255], [0, 255, 0, 0], gray.(9, 100), gray.(9, 100), width: 2, height: 1)
+    [{}, { width: 0 }, { height: -1 }].each { |size| assert_raise(ArgumentError) { resize.(1, gray.(1), **size) } }
+  end
+
+  def test_resize_treats_every_frame_alone_and_enlarges_pixel_art_exactly
+    random = Random.new(5)
+    frames = [Tessel::Image.from_rgba(9, 7, random.bytes(9 * 7 * 4))]
+    3.times { frames << frames.last.dup.fill_rect(random.rand(9), random.rand(7), 2, 2, random.bytes(4).bytes) }
+    frames << frames.first
+    animation = ->(images) { Flipbook::Animation.new(frames: images, delays: [1] * images.length, loop: true) }
+
+    single = frames.map { |frame| animation.([frame]).resize(width: 4, height: 5).frames.first.bytes }
+    assert_equal single, animation.(frames).resize(width: 4, height: 5).frames.map(&:bytes)
+    opaque = frames.map { |frame| Tessel::Image.from_rgba(9, 7, frame.bytes.unpack("a3x" * 63).join("\xFF".b) << 255) }
+    assert_equal opaque.map { |frame| frame.scale_nearest(27, 21).bytes }, animation.(opaque).resize(width: 27).frames.map(&:bytes)
+  end
+
+  def test_command_edits_and_describes_animations
+    Dir.mktmpdir do |directory|
+      input = File.join(directory, "input.gif")
+      output = File.join(directory, "output.png")
+      frames = Array.new(5) { |index| Tessel::Image.new(4, 2, fill: [index * 20, 0, 0, 255]) }
+      Flipbook.write(input, frames, delay: 0.2)
+
+      assert_equal ["#{output}\n", "", 0], run_command(input, "--frames", "1..", "--speed", "2", "--reverse", "--width", "2", "--loop", "2", "-o", output)
+      edited = Flipbook.read_animation(output)
+      assert_equal [80, 60, 40, 20], edited.frames.map { |frame| frame[0, 0][0] }
+      assert_equal [[2, 1], [Rational(1, 10)] * 4, 2], [[edited.frames[0].width, edited.frames[0].height], edited.delays, edited.loop]
+      assert_equal ["size: 4x2\nframes: 5\nduration: 1.0 s\nloop: forever\n", "", 0], run_command("info", input)
+
+      _, message, status = run_command(input, "-o", output)
+      assert_equal [true, 1], [message.include?("--force"), status]
+      assert_equal 0, run_command(input, "--no-loop", "-o", output, "--force").last
+      assert_equal [5, false], Flipbook.read_animation(output).then { |animation| [animation.frames.length, animation.loop] }
+      { ["info", __FILE__] => 1, [input, "--frames", "7..", "-o", "x.gif"] => 1, [input, "--frames", "1-2", "-o", "x.gif"] => 2, [input] => 2, [] => 2 }.each do |arguments, expected|
+        out, message, status = run_command(*arguments)
+        assert_equal ["", expected], [out, status], arguments.inspect
+        assert message.start_with?("flipbook: "), message
+      end
+    end
+  end
+
   def test_timing_rejects_invalid_delays
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, fps: 0) }
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, delay: [0.1]) }
@@ -433,6 +531,12 @@ class FlipbookTest < Test::Unit::TestCase
   end
 
   private
+
+  def run_command(*arguments)
+    load_path = $LOAD_PATH.flat_map { |directory| ["-I", directory.to_s] }
+    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", *load_path, File.expand_path("../exe/flipbook", __dir__), *arguments)
+    [out, err, status.exitstatus]
+  end
 
   def solid(color)
     Tessel::Image.new(2, 1, fill: color)

@@ -11,6 +11,8 @@
 - Accept transparent frames in `Flipbook.write` with `palette: :per_frame`.
 - Add `Flipbook.read_animation`, which returns frames with their delays and loop setting.
 - Read APNG files with `Flipbook.read` and `Flipbook.read_animation`.
+- Edit animations with `Animation#slice`, `speed`, `reverse`, `resize`, and `write`.
+- Add a `flipbook` command that edits, converts, and describes GIF and APNG files.
 
 ## [0.4.1] - 2026-09-26
 

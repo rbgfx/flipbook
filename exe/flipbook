@@ -1,0 +1,78 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "optparse"
+require "flipbook"
+
+USAGE = <<~TEXT
+  usage: flipbook info FILE
+         flipbook INPUT -o OUTPUT [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--width N] [--height N]
+                  [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
+                  [--dither none|ordered|floyd_steinberg] [--force]
+
+  Reads and writes GIF and APNG files. The output extension (.gif, .png, .apng) selects the format.
+  Frame numbers start at 0. A negative number counts from the end.
+TEXT
+
+def usage_error(message)
+  $stderr.puts "flipbook: #{message}", "Run 'flipbook --help' for usage."
+  exit 2
+end
+
+def info(path)
+  animation = Flipbook.read_animation(path)
+  frame = animation.frames.first
+  loops = { true => "forever", false => "no" }.fetch(animation.loop, animation.loop)
+  puts "size: #{frame.width}x#{frame.height}", "frames: #{animation.frames.length}", "duration: #{animation.duration.to_f.round(3)} s", "loop: #{loops}"
+end
+
+edits = {}
+options = {}
+output = nil
+force = false
+parser = OptionParser.new do |opts|
+  opts.on("-o", "--output PATH") { |path| output = path }
+  opts.on("--frames RANGE", /\A(-?\d+)?\.\.(-?\d+)?\z/) { |_, first, last| edits[:frames] = first&.to_i..last&.to_i }
+  opts.on("--speed FACTOR", Float) { |factor| edits[:speed] = factor }
+  opts.on("--reverse") { edits[:reverse] = true }
+  opts.on("--width N", Integer) { |width| (edits[:size] ||= {})[:width] = width }
+  opts.on("--height N", Integer) { |height| (edits[:size] ||= {})[:height] = height }
+  opts.on("--loop N", Integer) { |count| options[:loop] = count }
+  opts.on("--no-loop") { options[:loop] = false }
+  opts.on("--colors N", Integer) { |count| options[:colors] = count }
+  opts.on("--palette MODE", %i[global per_frame]) { |mode| options[:palette] = mode }
+  opts.on("--dither MODE", %i[none ordered floyd_steinberg]) { |mode| options[:dither] = mode }
+  opts.on("--force") { force = true }
+  opts.on("-h", "--help") do
+    puts USAGE
+    exit
+  end
+  opts.on("--version") do
+    puts Flipbook::VERSION
+    exit
+  end
+end
+
+begin
+  parser.parse!(ARGV)
+  if ARGV.first == "info"
+    usage_error("info expects one file") unless ARGV.length == 2
+    info(ARGV.last)
+    exit
+  end
+  usage_error("one input file is required") unless ARGV.length == 1
+  usage_error("an output path with -o is required") unless output
+  abort "flipbook: refusing to overwrite #{output}; use --force" if File.exist?(output) && !force
+
+  animation = Flipbook.read_animation(ARGV.first)
+  animation = animation.slice(edits[:frames]) if edits[:frames]
+  animation = animation.speed(edits[:speed]) if edits[:speed]
+  animation = animation.reverse if edits[:reverse]
+  animation = animation.resize(**edits[:size]) if edits[:size]
+  animation.write(output, **options)
+  puts output
+rescue OptionParser::ParseError => e
+  usage_error(e.message)
+rescue Flipbook::Error, ArgumentError, SystemCallError => e
+  abort "flipbook: #{e.message}"
+end

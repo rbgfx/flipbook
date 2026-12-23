@@ -12,11 +12,11 @@ require_relative "flipbook/gif/writer"
 require_relative "flipbook/apng/reader"
 require_relative "flipbook/apng/writer"
 require_relative "flipbook/diff"
+require_relative "flipbook/scaler"
+require_relative "flipbook/animation"
 
 module Flipbook
   class Error < StandardError; end
-
-  Animation = Struct.new(:frames, :delays, :loop, keyword_init: true)
 
   module_function
 

@@ -56,7 +56,7 @@ module Flipbook
         target_delay = (elapsed * 100).floor
         frame_delay = target_delay - @rounded_delay
         raise ArgumentError, "GIF frame delays cannot exceed 655.35 seconds" if frame_delay > 65_535
-        if seconds < Rational(1, 50) && !@warned_short_delay
+        if seconds < Timing::SHORTEST && !@warned_short_delay
           warn("Flipbook: delays below 1/50 second may be clamped by GIF viewers")
           @warned_short_delay = true
         end
