@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-12-24
 
 - Speed up GIF reading and changed-region detection.
 - Speed up GIF output of frames with large areas of one color or few changes, such as screen recordings.
