@@ -16,7 +16,7 @@ class FlipbookTest < Test::Unit::TestCase
     end
 
     encoded = Flipbook::GIF::LZW.encode(bytes, 8)
-    assert_equal bytes.bytes, Flipbook::GIF::LZW.decode(unwrap_sub_blocks(encoded), 8, bytes.bytesize)
+    assert_equal bytes, Flipbook::GIF::LZW.decode(unwrap_sub_blocks(encoded), 8, bytes.bytesize)
     assert_equal bytes, decode_lzw(unwrap_sub_blocks(encoded), 8, expected_size: bytes.bytesize)
   end
 

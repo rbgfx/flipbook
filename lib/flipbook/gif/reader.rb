@@ -112,18 +112,19 @@ module Flipbook
         raise Error, "GIF total pixel limit exceeded" if (@frames.length + 1) * @width * @height > @max_total_pixels
         restore = @canvas.dup if disposal == 3
         transparent = @control[:transparent]
-        largest = (indices.uniq - [transparent]).max
+        largest = (indices.bytes.uniq - [transparent]).max
         raise Error, "GIF palette index is out of range" if largest && largest >= palette.length
 
         colors = palette.map { |red, green, blue| (red << 24) | (green << 16) | (blue << 8) | 255 }
-        pixels = if transparent
-          @canvas.crop(left, top, width, height).bytes.unpack("N*").zip(indices).map do |pixel, index|
-            index == transparent ? pixel : colors[index]
-          end
-        else
-          indices.map { |index| colors[index] }
+        hole = transparent&.chr(Encoding::BINARY)
+        unchanged = hole && hole * width
+        pixels = Diff.rows(@canvas.crop(left, top, width, height)).zip(indices.unpack("a#{width}" * height)).map do |before, row|
+          next before if row == unchanged
+          next row.bytes.map! { |index| colors[index] }.pack("N*") unless hole && row.include?(hole)
+
+          before.unpack("N*").zip(row.bytes).map! { |pixel, index| index == transparent ? pixel : colors[index] }.pack("N*")
         end
-        @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.pack("N*")), left, top, blend: :copy)
+        @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.join), left, top, blend: :copy)
         @frames << @canvas.dup
         @delays << Timing.decoded(@control[:delay], 100)
         @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
@@ -135,11 +136,11 @@ module Flipbook
         offset = 0
         [[0, 8], [4, 8], [2, 4], [1, 2]].each do |start, step|
           (start...height).step(step) do |y|
-            rows[y] = indices.slice(offset, width)
+            rows[y] = indices.byteslice(offset, width)
             offset += width
           end
         end
-        rows.flatten
+        rows.join
       end
 
       def read_palette(count)
@@ -185,43 +186,43 @@ module Flipbook
       def decode(bytes, minimum_code_size, expected_size)
         clear = 1 << minimum_code_size
         ending = clear + 1
-        dictionary = Array.new(4096)
-        clear.times { |index| dictionary[index] = index.chr(Encoding::BINARY) }
+        singles = Array.new(clear) { |index| index.chr(Encoding::BINARY) }
+        dictionary = singles.dup
         next_code = ending + 1
         width = minimum_code_size + 1
+        limit = 1 << width
+        words = bytes.ljust((bytes.bytesize + 3) / 4 * 4, "\0").unpack("V*")
         position = 0
         buffer = 0
         bits = 0
         previous = nil
         output = String.new(capacity: expected_size, encoding: Encoding::BINARY)
-        ended = false
 
         loop do
-          while bits < width && position < bytes.bytesize
-            buffer |= bytes.getbyte(position) << bits
-            position += 1
-            bits += 8
-          end
-          break if bits < width
+          if bits < width
+            word = words[position]
+            raise Error, "truncated GIF LZW data" unless word
 
-          code = buffer & ((1 << width) - 1)
+            buffer |= word << bits
+            position += 1
+            bits += 32
+          end
+          code = buffer & (limit - 1)
           buffer >>= width
           bits -= width
           if code == clear
             next_code = ending + 1
             width = minimum_code_size + 1
+            limit = 1 << width
             previous = nil
             next
           end
-          if code == ending
-            ended = true
-            break
-          end
+          break if code == ending
 
           if code < next_code
             entry = dictionary[code]
           elsif code == next_code && previous
-            entry = previous + previous.byteslice(0, 1)
+            entry = previous + singles[previous.getbyte(0)]
           else
             raise Error, "invalid GIF LZW code"
           end
@@ -229,15 +230,18 @@ module Flipbook
           raise Error, "GIF frame data exceeds its dimensions" if output.bytesize > expected_size
 
           if previous && next_code < 4096
-            dictionary[next_code] = previous + entry.byteslice(0, 1)
+            dictionary[next_code] = previous + singles[entry.getbyte(0)]
             next_code += 1
-            width += 1 if next_code == (1 << width) && width < 12
+            if next_code == limit && width < 12
+              width += 1
+              limit <<= 1
+            end
           end
           previous = entry
         end
-        raise Error, "truncated GIF LZW data" unless ended && output.bytesize == expected_size
+        raise Error, "truncated GIF LZW data" unless output.bytesize == expected_size
 
-        output.bytes
+        output
       end
     end
   end

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Add `jobs:` to `Flipbook.write` and both writers, and `--jobs` to the command, to encode several GIF or APNG frames at a time in separate processes. The file is the same.
+- Speed up GIF reading, by about a third for screen recordings and a sixth for camera clips.
 
 ## [0.5.0] - 2026-12-24
 
