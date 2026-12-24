@@ -11,7 +11,7 @@ module Flipbook
         Output.open(self, path, **options, &block)
       end
 
-      def initialize(io, width:, height:, loop: true, optimize: true, jobs: 1, buffered: nil)
+      def initialize(io, width:, height:, loop: true, optimize: true, jobs: 1, fuzz: 0, buffered: nil)
         @io = io
         @width = Integer(width)
         @height = Integer(height)
@@ -21,6 +21,7 @@ module Flipbook
         start_queue(jobs)
         @loop = loop_count(loop)
         @optimize = optimize
+        @fuzz = Diff.fuzz_value(fuzz)
         @buffered = buffered.nil? ? !seekable?(io) : buffered
         @frames = []
         @previous_image = nil
@@ -35,7 +36,7 @@ module Flipbook
         raise ArgumentError, "frame dimensions must match the canvas" unless image.width == @width && image.height == @height
 
         seconds = Timing.duration(delay)
-        copy = image.dup
+        copy = @fuzz.positive? && @previous_image ? Diff.settle(@previous_image, image, @fuzz) : image.dup
         if @buffered
           @frames << [copy, seconds]
         else

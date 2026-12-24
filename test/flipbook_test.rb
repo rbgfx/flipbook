@@ -216,6 +216,55 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_fuzz_keeps_pixels_that_hardly_changed
+    random = Random.new(5)
+    still = Array.new(32 * 32) { [random.rand(20..235), random.rand(20..235), random.rand(20..235)] }
+    noisy = lambda do
+      pixels = still.flat_map { |color| color.map { |channel| channel + random.rand(-2..2) } << 255 }
+      Tessel::Image.from_rgba(32, 32, pixels.pack("C*"))
+    end
+    frames = Array.new(4) { |index| noisy.call.fill_rect(index * 8, 0, 8, 8, "#ff0000") }
+
+    Dir.mktmpdir do |directory|
+      %w[gif png].each do |extension|
+        path = File.join(directory, "fuzz.#{extension}")
+        Flipbook.write(path, frames, fps: 10)
+        exact_size = File.size(path)
+        Flipbook.write(path, frames, fps: 10, fuzz: 4)
+        assert_operator File.size(path), :<, exact_size / 2
+        streamed = File.join(directory, "streamed.#{extension}")
+        Flipbook.write(streamed, frames.each_entry, fps: 10, fuzz: 4, jobs: 2)
+        second, third = Flipbook.read(streamed).values_at(1, 2)
+        assert_equal second[31, 31], third[31, 31]
+        assert_equal [255, 0, 0, 255], third[16, 0]
+      end
+      read = Flipbook.read(File.join(directory, "fuzz.png"))
+      assert_equal 4, frames.zip(read).map { |frame, result| channel_differences(frame, result).max }.max
+    end
+  end
+
+  def test_fuzz_follows_slow_changes_and_every_change_of_alpha
+    grays = [100, 103, 106, 109, 112]
+    fade = grays.map { |gray| Tessel::Image.new(2, 1, fill: [gray, 50, 50, 255]) }
+    alphas = [200, 201, 0].map { |alpha| Tessel::Image.new(2, 1, fill: [100, 50, 50, alpha]) }
+    corners = [[0, 0, 0, 255], [255, 255, 255, 255], [0, 255, 0, 255]].map { |color| Tessel::Image.new(2, 1, fill: color) }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "fade.png")
+      Flipbook.write(path, fade, fps: 10, fuzz: 5)
+      assert_equal [100, 100, 106, 106, 112], Flipbook.read(path).map { |frame| frame[0, 0][0] }
+      Flipbook.write(path, alphas, fps: 10, fuzz: 5)
+      assert_equal [200, 201, 0], Flipbook.read(path).map { |frame| frame[0, 0][3] }
+      Flipbook.write(path, corners, fps: 10, fuzz: 254)
+      assert_equal corners.map(&:bytes), Flipbook.read(path).map(&:bytes)
+      Flipbook.write(path, corners, fps: 10, fuzz: 255)
+      assert_equal [corners.first.bytes] * 3, Flipbook.read(path).map(&:bytes)
+
+      ["fade.png", "fade.gif"].each do |name|
+        [-1, 256, 1.5, nil].each { |fuzz| assert_raise(ArgumentError) { Flipbook.write(File.join(directory, name), fade, fps: 10, fuzz:) } }
+      end
+    end
+  end
+
   def test_gif_accepts_a_full_custom_palette
     palette = Array.new(256) { |index| [index, 255 - index, 0] }
     frames = [solid([0, 255, 0, 255]), solid([255, 0, 0, 255])]
@@ -586,6 +635,8 @@ class FlipbookTest < Test::Unit::TestCase
 
       _, message, status = run_command(input, "-o", output)
       assert_equal [true, 1], [message.include?("--force"), status]
+      assert_equal 0, run_command(input, "--fuzz", "255", "-o", output, "--force").last
+      assert_equal [0] * 5, Flipbook.read(output).map { |frame| frame[0, 0][0] }
       assert_equal 0, run_command(input, "--no-loop", "--jobs", "2", "-o", output, "--force").last
       assert_equal [5, false], Flipbook.read_animation(output).then { |animation| [animation.frames.length, animation.loop] }
       { ["info", __FILE__] => 1, [input, "--frames", "7..", "-o", "x.gif"] => 1, [input, "--frames", "1-2", "-o", "x.gif"] => 2, [input] => 2, [] => 2 }.each do |arguments, expected|
@@ -670,6 +721,10 @@ class FlipbookTest < Test::Unit::TestCase
   end
 
   private
+
+  def channel_differences(first, second)
+    first.bytes.bytes.zip(second.bytes.bytes).map { |before, after| (before - after).abs }
+  end
 
   def run_command(*arguments)
     load_path = $LOAD_PATH.flat_map { |directory| ["-I", directory.to_s] }

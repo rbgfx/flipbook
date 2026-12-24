@@ -51,6 +51,32 @@ module Flipbook
       Tessel::Image.from_rgba(rectangle[2], rectangle[3], pixels.join)
     end
 
+    # Keeps the previous color of each pixel whose channels all changed by at most fuzz.
+    # The result has to be the previous image of the next call, so that slow changes still add up.
+    # Both images become integers with a 16-bit lane per channel, so a few operations compare every pixel.
+    def settle(previous, current, fuzz)
+      size = current.bytes.bytesize
+      before, after = [previous, current].map { |image| image.bytes.unpack1("H*").to_i(16) }
+      pixels = ((1 << (size * 8)) - 1) / 0xffff_ffff
+      channel = pixels * 0x00ff_00ff
+      # In a lane, 0x400 stays set when a channel exceeds the other one by its limit. Alpha has to be equal.
+      changed = [[8, 0x0001_0001 * (fuzz + 1)], [0, (0x0001_0000 * (fuzz + 1)) + 1]].map do |shift, limits|
+        old = (before >> shift) & channel
+        new = (after >> shift) & channel
+        offset = pixels * (0x0400_0400 - limits)
+        (new + offset - old) | (old + offset - new)
+      end.reduce(:|)
+      changed = ((changed >> 10) | (changed >> 26)) & pixels
+      bytes = before ^ ((before ^ after) & (changed * 0xffff_ffff))
+      Tessel::Image.from_rgba(current.width, current.height, [bytes.to_s(16).rjust(size * 2, "0")].pack("H*"), metadata: current.metadata)
+    end
+
+    def fuzz_value(value)
+      return value if value.is_a?(Integer) && value.between?(0, 255)
+
+      raise ArgumentError, "fuzz must be an integer from 0 to 255"
+    end
+
     def rows(image)
       image.bytes.unpack("a#{image.width * 4}" * image.height)
     end

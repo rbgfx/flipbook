@@ -9,7 +9,7 @@ module Flipbook
         Output.open(self, path, **options, &block)
       end
 
-      def initialize(io, width:, height:, loop: true, palette: :per_frame, colors: 256, dither: :floyd_steinberg, transparent_index: nil, optimize: true, jobs: 1)
+      def initialize(io, width:, height:, loop: true, palette: :per_frame, colors: 256, dither: :floyd_steinberg, transparent_index: nil, optimize: true, jobs: 1, fuzz: 0)
         @io = io
         @width = Integer(width)
         @height = Integer(height)
@@ -23,6 +23,7 @@ module Flipbook
         @colors = colors
         @dither = dither
         @optimize = optimize
+        @fuzz = Diff.fuzz_value(fuzz)
         @previous_image = nil
         @elapsed = Rational(0)
         @rounded_delay = 0
@@ -63,6 +64,7 @@ module Flipbook
           warn("Flipbook: delays below 1/50 second may be clamped by GIF viewers")
           @warned_short_delay = true
         end
+        image = Diff.settle(@previous_image, image, @fuzz) if @fuzz.positive? && @previous_image
         transparent_pixels = Diff.transparent?(image)
         if @pending_frame
           disposal = (@pending_frame[:transparent] || transparent_pixels) ? 2 : 1

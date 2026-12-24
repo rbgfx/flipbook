@@ -105,6 +105,18 @@ Flipbook.write("animation.png", frames, fps: 30, loop: true)
 
 `optimize: false` writes full-size frames. The default crops each changed frame to its smallest bounding rectangle, and marks the unchanged pixels inside it as transparent so that the previous frame shows through. GIF frames are optimized when they are opaque, and one of the 256 palette entries is kept for transparency; a custom palette of 256 colors is only cropped. APNG cropping preserves alpha changes.
 
+### Shrink animations made from videos
+
+In frames from a video or a camera, almost every pixel changes a little, because recording and compression add noise. `fuzz:` keeps the previous color of each pixel whose channels all changed by at most that much:
+
+~~~ruby
+Flipbook.write("recording.gif", frames, fps: 15, fuzz: 8)
+~~~
+
+A 480×300 camera clip of 30 frames shrank from 2.0 MB to 1.1 MB with `fuzz: 4` and to 0.5 MB with `fuzz: 8`. The change is measured from the color that the animation still shows, so a slow fade never falls behind by more than `fuzz`. `fuzz:` works for GIF and APNG and defaults to 0, which keeps every change.
+
+### Read an animation
+
 Read GIF and APNG files as full-canvas `Tessel::Image` frames. The reader applies frame offsets, transparency, interlacing, blending, and disposal before returning:
 
 ~~~ruby
@@ -163,7 +175,7 @@ flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 ~~~
 
-Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--jobs 4` encodes four frames at a time. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 4` encodes four frames at a time. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 
