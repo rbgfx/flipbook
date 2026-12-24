@@ -118,11 +118,12 @@ module Flipbook
         colors = palette.map { |red, green, blue| (red << 24) | (green << 16) | (blue << 8) | 255 }
         hole = transparent&.chr(Encoding::BINARY)
         unchanged = hole && hole * width
-        pixels = Diff.rows(@canvas.crop(left, top, width, height)).zip(indices.unpack("a#{width}" * height)).map do |before, row|
+        canvas_rows = hole ? Diff.rows(@canvas.crop(left, top, width, height)) : []
+        pixels = indices.unpack("a#{width}" * height).zip(canvas_rows).map do |row, before|
           next before if row == unchanged
-          next row.bytes.map! { |index| colors[index] }.pack("N*") unless hole && row.include?(hole)
+          next row.bytes.map { |index| colors[index] }.pack("N*") unless hole && row.include?(hole)
 
-          before.unpack("N*").zip(row.bytes).map! { |pixel, index| index == transparent ? pixel : colors[index] }.pack("N*")
+          before.unpack("N*").zip(row.bytes).map { |pixel, index| index == transparent ? pixel : colors[index] }.pack("N*")
         end
         @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.join), left, top, blend: :copy)
         @frames << @canvas.dup
