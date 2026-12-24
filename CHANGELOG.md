@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Add `jobs:` to `Flipbook.write` and `GIF::Writer`, and `--jobs` to the command, to encode several GIF frames at a time in separate processes. The file is the same.
+
 ## [0.5.0] - 2026-12-24
 
 - Speed up GIF reading and changed-region detection.

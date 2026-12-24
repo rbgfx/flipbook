@@ -21,11 +21,13 @@ module Flipbook
       writer.close
       path
     rescue Exception
-      io&.close!
+      writer ? discard(writer) : io&.close!
       raise
     end
 
+    # A process that still encodes a frame stops when it cannot write to its closed pipe.
     def discard(writer)
+      writer.instance_variable_get(:@children)&.each { |child| child[:reader].close }
       writer.instance_variable_get(:@io).close!
     end
 

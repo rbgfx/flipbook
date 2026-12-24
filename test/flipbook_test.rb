@@ -66,6 +66,37 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_jobs_write_the_same_gif
+    random = Random.new(1)
+    frames = Array.new(5) { |index| Tessel::Image.from_rgba(20, 12, Array.new(240) { [random.rand(256), index * 40, random.rand(256), 255] }.flatten.pack("C*")) }
+    frames[3][4, 4] = [0, 0, 0, 0]
+    colors = [[0, 0, 0], [255, 0, 0], [90, 90, 200]]
+    Dir.mktmpdir do |directory|
+      alone, shared = %w[alone.gif shared.gif].map { |name| File.join(directory, name) }
+      [[frames, :global], [frames, :per_frame], [frames, colors], [frames.each, nil]].each do |source, palette|
+        Flipbook.write(alone, source, delay: [0.1, 0.2, 0.3, 0.4, 0.5], palette:)
+        Flipbook.write(shared, source, delay: [0.1, 0.2, 0.3, 0.4, 0.5], palette:, jobs: 2)
+        assert_equal File.binread(alone), File.binread(shared)
+      end
+      assert_equal 5, Flipbook.read(shared).length
+      [0, -1, 1.5, nil].each { |jobs| assert_raise(ArgumentError) { Flipbook.write(shared, frames, fps: 10, jobs:) } }
+    end
+  end
+
+  def test_jobs_report_the_error_of_a_frame_and_keep_the_old_file
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "kept.gif")
+      File.write(path, "old")
+      error = assert_raise(ArgumentError) do
+        Flipbook::GIF::Writer.open(path, width: 4, height: 3, palette: [[0, 0, 0], [255, 0, 0]], jobs: 2) do |writer|
+          [[255, 0, 0, 255], [0, 0, 0, 0], [255, 0, 0, 255]].each { |color| writer.add(Tessel::Image.new(4, 3, fill: color), delay: 0.1) }
+        end
+      end
+      assert_include error.message, "transparent palette entry"
+      assert_equal [["kept.gif"], "old"], [Dir.children(directory), File.read(path)]
+    end
+  end
+
   def test_streamed_gif_frames_can_share_a_palette
     images = [solid([255, 0, 0, 255]), solid([0, 0, 0, 0])]
     Dir.mktmpdir do |directory|
@@ -529,7 +560,7 @@ class FlipbookTest < Test::Unit::TestCase
 
       _, message, status = run_command(input, "-o", output)
       assert_equal [true, 1], [message.include?("--force"), status]
-      assert_equal 0, run_command(input, "--no-loop", "-o", output, "--force").last
+      assert_equal 0, run_command(input, "--no-loop", "--jobs", "2", "-o", output, "--force").last
       assert_equal [5, false], Flipbook.read_animation(output).then { |animation| [animation.frames.length, animation.loop] }
       { ["info", __FILE__] => 1, [input, "--frames", "7..", "-o", "x.gif"] => 1, [input, "--frames", "1-2", "-o", "x.gif"] => 2, [input] => 2, [] => 2 }.each do |arguments, expected|
         out, message, status = run_command(*arguments)

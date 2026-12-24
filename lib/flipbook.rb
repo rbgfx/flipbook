@@ -20,13 +20,14 @@ module Flipbook
 
   module_function
 
+  # GIF frames are encoded by up to `jobs` processes at a time. APNG output ignores jobs.
   # The default palette is :global for an array and :per_frame for any other Enumerable, which is written frame by frame.
-  def write(path, frames, fps: nil, delay: nil, loop: true, colors: 256, palette: nil, dither: :floyd_steinberg, optimize: true)
+  def write(path, frames, fps: nil, delay: nil, loop: true, colors: 256, palette: nil, dither: :floyd_steinberg, optimize: true, jobs: 1)
     extension = File.extname(String(path)).downcase
     raise ArgumentError, "output path must end in .gif, .png, or .apng" unless %w[.gif .png .apng].include?(extension)
 
     if frames.is_a?(Enumerable) && !frames.is_a?(Array)
-      options = extension == ".gif" ? { colors:, dither:, **stream_palette(palette) } : {}
+      options = extension == ".gif" ? { colors:, dither:, jobs:, **stream_palette(palette) } : {}
       return write_stream(extension == ".gif" ? GIF::Writer : APNG::Writer, path, frames, fps:, delay:, loop:, optimize:, **options)
     end
     raise TypeError, "frames must be an array or another Enumerable of Tessel::Image values" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
@@ -36,7 +37,7 @@ module Flipbook
     palette ||= :global
     delays = Timing.delays(frames.length, fps:, delay:, warn_short: extension == ".gif")
     if extension == ".gif"
-      write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)
+      write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:, jobs:)
     else
       APNG::Writer.open(path, width: frames.first.width, height: frames.first.height, loop:, optimize:) do |writer|
         frames.zip(delays).each do |frame, frame_delay|
@@ -74,7 +75,7 @@ module Flipbook
     Animation.new(frames:, delays:, loop: true)
   end
 
-  def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:)
+  def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:, jobs:)
     transparent = frames.any? { |frame| Diff.transparent?(frame) }
     global_palette = if palette == :per_frame
       :per_frame
@@ -98,7 +99,7 @@ module Flipbook
     end
     transparent_index = global_palette.is_a?(Array) && reserved ? global_palette.length - 1 : nil
 
-    GIF::Writer.open(path, width: frames.first.width, height: frames.first.height, loop:, palette: global_palette, colors:, dither:, transparent_index:, optimize:) do |writer|
+    GIF::Writer.open(path, width: frames.first.width, height: frames.first.height, loop:, palette: global_palette, colors:, dither:, transparent_index:, optimize:, jobs:) do |writer|
       frames.zip(delays).each { |frame, frame_delay| writer.add(frame, delay: frame_delay) }
     end
   end

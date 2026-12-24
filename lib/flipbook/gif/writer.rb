@@ -7,7 +7,7 @@ module Flipbook
         Output.open(self, path, **options, &block)
       end
 
-      def initialize(io, width:, height:, loop: true, palette: :per_frame, colors: 256, dither: :floyd_steinberg, transparent_index: nil, optimize: true)
+      def initialize(io, width:, height:, loop: true, palette: :per_frame, colors: 256, dither: :floyd_steinberg, transparent_index: nil, optimize: true, jobs: 1)
         @io = io
         @width = Integer(width)
         @height = Integer(height)
@@ -15,11 +15,14 @@ module Flipbook
         raise ArgumentError, "colors must be between 2 and 256" unless colors.is_a?(Integer) && colors.between?(2, 256)
         raise ArgumentError, "unknown dither: #{dither}" unless %i[none ordered floyd_steinberg].include?(dither)
         raise TypeError, "optimize must be true or false" unless [true, false].include?(optimize)
+        raise ArgumentError, "jobs must be a positive integer" unless jobs.is_a?(Integer) && jobs.positive?
 
         @loop = loop_value(loop)
         @colors = colors
         @dither = dither
         @optimize = optimize
+        @jobs = Process.respond_to?(:fork) ? jobs : 1
+        @children = []
         @previous_image = nil
         @elapsed = Rational(0)
         @rounded_delay = 0
@@ -87,6 +90,7 @@ module Flipbook
         raise Error, "GIF contains no frames" if @frame_count.zero?
 
         write_pending(@pending_frame[:transparent] ? 2 : 1)
+        write_oldest_child until @children.empty?
         @io << ";".b
         @closed = true
         Output.finish(@io, @target_path, @target_mode) if @owns_io
@@ -126,7 +130,41 @@ module Flipbook
       end
 
       def write_pending(disposal)
-        pending = @pending_frame
+        if @jobs > 1
+          write_oldest_child while @children.length >= @jobs
+          @children << encode_in_child(@pending_frame, disposal)
+        else
+          write_frame(@pending_frame, disposal)
+        end
+        @pending_frame = nil
+      end
+
+      def encode_in_child(pending, disposal)
+        reader, writer = IO.pipe(binmode: true)
+        pid = Process.fork do
+          reader.close
+          # Without a reference, garbage collection here would flush the output of the parent a second time.
+          @parent_io = @io
+          @io = writer
+          write_frame(pending, disposal)
+          writer.close
+          exit!(0)
+        ensure
+          exit!(1)
+        end
+        writer.close
+        { reader:, process: Process.detach(pid), pending:, disposal: }
+      end
+
+      # A frame whose process failed is encoded here, which also raises its error.
+      def write_oldest_child
+        child = @children.shift
+        bytes = child[:reader].read
+        child[:reader].close
+        child[:process].value&.success? ? @io << bytes : write_frame(child[:pending], child[:disposal])
+      end
+
+      def write_frame(pending, disposal)
         frame = pending[:frame]
         left, top, width, height = pending[:rectangle]
         palette, opaque_palette, transparent_index = frame_palette(frame, pending[:transparent])
@@ -145,7 +183,6 @@ module Flipbook
 
         write_control(pending[:delay], transparent_index, disposal:)
         write_image(left, top, width, height, indices, palette)
-        @pending_frame = nil
       end
 
       def write_header
