@@ -620,6 +620,48 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal opaque.map { |frame| frame.scale_nearest(27, 21).bytes }, animation.(opaque).resize(width: 27).frames.map(&:bytes)
   end
 
+  def test_frames_are_read_one_at_a_time_without_the_rest_of_the_file
+    Dir.mktmpdir do |directory|
+      frames = Array.new(4) { |index| Tessel::Image.new(4, 2, fill: [index * 20, 0, 0, 255]) }
+      %w[gif png].each do |extension|
+        path = File.join(directory, "input.#{extension}")
+        Flipbook.write(path, frames, delay: 0.2)
+
+        read = []
+        assert_nil Flipbook.each_frame(path) { |frame| read << frame.bytes }
+        assert_equal frames.map(&:bytes), read
+        assert_equal frames.map(&:bytes), Flipbook.each_frame(path).map(&:bytes)
+        copy = File.join(directory, "copy.#{extension}")
+        Flipbook.write(copy, Flipbook.each_frame(path), delay: 0.2)
+        assert_equal frames.map(&:bytes), Flipbook.read(copy).map(&:bytes)
+        assert_match(/max_total_pixels/, assert_raise(Flipbook::Error) { Flipbook.each_frame(path, max_total_pixels: 24).to_a }.message)
+      end
+
+      gif = File.join(directory, "input.gif")
+      File.binwrite(gif, File.binread(gif).byteslice(0..-20))
+      assert_equal frames.first.bytes, Flipbook.each_frame(gif, max_total_pixels: 8).first.bytes
+      assert_raise(Flipbook::Error) { Flipbook.each_frame(gif).to_a }
+    end
+  end
+
+  def test_frames_are_resized_while_they_are_read
+    Dir.mktmpdir do |directory|
+      random = Random.new(8)
+      [[255], [0, 255], [0, 90, 255]].each do |alphas|
+        frames = Array.new(3) { Tessel::Image.from_rgba(6, 4, Array.new(24) { random.bytes(3).bytes << alphas.sample(random:) }.flatten.pack("C*")) }
+        paths = frames.each_with_index.map { |frame, index| File.join(directory, "#{index}.png").tap { |path| frame.write(path) } }
+        animation = File.join(directory, "animation.png")
+        Flipbook.write(animation, frames, fps: 5)
+
+        expected = Flipbook::Animation.new(frames:, delays: [1] * 3, loop: true).resize(width: 3).frames.map(&:bytes)
+        assert_equal expected, Flipbook.read_images(paths, fps: 5, width: 3).frames.map(&:bytes)
+        resized = Flipbook.read_animation(animation, height: 2)
+        assert_equal [expected, [Rational(1, 5)] * 3], [resized.frames.map(&:bytes), resized.delays]
+      end
+      assert_raise(ArgumentError) { Flipbook.read_animation(File.join(directory, "animation.png"), width: 0) }
+    end
+  end
+
   def test_command_edits_and_describes_animations
     Dir.mktmpdir do |directory|
       input = File.join(directory, "input.gif")
@@ -635,6 +677,9 @@ class FlipbookTest < Test::Unit::TestCase
 
       _, message, status = run_command(input, "-o", output)
       assert_equal [true, 1], [message.include?("--force"), status]
+      _, message, status = run_command(input, "--max-total-pixels", "39", "-o", output, "--force")
+      assert_equal [true, 1], [message.include?("max_total_pixels"), status]
+      assert_equal 0, run_command("info", input, "--max-total-pixels", "40").last
       assert_equal 0, run_command(input, "--fuzz", "255", "-o", output, "--force").last
       assert_equal [0] * 5, Flipbook.read(output).map { |frame| frame[0, 0][0] }
       assert_equal 0, run_command(input, "--no-loop", "--jobs", "2", "-o", output, "--force").last

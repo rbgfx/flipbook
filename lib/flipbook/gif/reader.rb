@@ -19,6 +19,13 @@ module Flipbook
       end
 
       def read
+        each_frame.to_a
+      end
+
+      # Yields each frame as soon as it is decoded and keeps none of them.
+      def each_frame
+        return enum_for(:each_frame) unless block_given?
+
         signature = take(6)
         raise Error, "invalid GIF signature" unless %w[GIF87a GIF89a].include?(signature)
 
@@ -26,7 +33,6 @@ module Flipbook
         raise Error, "invalid GIF dimensions" if @width.zero? || @height.zero? || @width * @height > @max_pixels
 
         @global_palette = read_palette(1 << ((packed & 7) + 1)) if (packed & 0x80).positive?
-        @frames = []
         @delays = []
         @loop_setting = false
         # Browsers ignore the background color and use transparent instead.
@@ -39,14 +45,12 @@ module Flipbook
           marker = byte
           case marker
           when 0x21 then read_extension
-          when 0x2c then read_image
+          when 0x2c then yield read_image
           when 0x3b then @finished = true
           else raise Error, "invalid GIF block marker 0x#{marker.to_s(16)}"
           end
         end
-        raise Error, "GIF contains no frames" if @frames.empty?
-
-        @frames
+        raise Error, "GIF contains no frames" if @delays.empty?
       end
 
       private
@@ -108,8 +112,8 @@ module Flipbook
           end
         end
 
-        raise Error, "GIF frame limit exceeded" if @frames.length >= @max_frames
-        raise Error, "GIF total pixel limit exceeded" if (@frames.length + 1) * @width * @height > @max_total_pixels
+        raise Error, "GIF frame limit exceeded" if @delays.length >= @max_frames
+        raise Error, "GIF total pixel limit exceeded; pass a larger max_total_pixels to read it" if (@delays.length + 1) * @width * @height > @max_total_pixels
         restore = @canvas.dup if disposal == 3
         transparent = @control[:transparent]
         largest = (indices.bytes.uniq - [transparent]).max
@@ -126,10 +130,10 @@ module Flipbook
           before.unpack("N*").zip(row.bytes).map { |pixel, index| index == transparent ? pixel : colors[index] }.pack("N*")
         end
         @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.join), left, top, blend: :copy)
-        @frames << @canvas.dup
         @delays << Timing.decoded(@control[:delay], 100)
         @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
         @control = default_control
+        @canvas.dup
       end
 
       def deinterlace(indices, width, height)

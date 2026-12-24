@@ -45,11 +45,11 @@ end
 Flipbook.write("animation.gif", frames, fps: 30, loop: true)
 ~~~
 
-Turn a folder of PNG, PPM, or BMP images of one size into an animation. `read_images` returns an animation that you can [edit](#edit-an-animation), for example to shrink large screenshots:
+Turn a folder of PNG, PPM, or BMP images of one size into an animation. `read_images` returns an animation that you can [edit](#edit-an-animation). `width:` or `height:` shrinks each screenshot as soon as it is read, so hundreds of large ones fit into memory:
 
 ~~~ruby
 paths = Dir["frames/*.png"].sort
-Flipbook.read_images(paths, fps: 12).resize(width: 160).write("frames.gif")
+Flipbook.read_images(paths, fps: 12, width: 160).write("frames.gif")
 ~~~
 
 Use `delay:` in seconds instead of `fps:`. It accepts one duration or one duration per frame; `Rational(1, 30)` avoids floating-point timing drift. GIF delays use cumulative centisecond rounding. Viewers may lengthen delays below 1/50 second.
@@ -132,6 +132,14 @@ Flipbook.write("animation.png", animation.frames, delay: animation.delays, loop:
 
 `delays` holds one `Rational` duration in seconds per frame. A stored delay of zero is reported as 1/10 second, which is how browsers play it.
 
+`read` and `read_animation` keep every frame. `each_frame` yields one frame at a time and forgets it, for example to get a still image or to work through a long recording:
+
+~~~ruby
+Flipbook.each_frame("animation.gif").first.write("still.png")
+~~~
+
+`read_animation` also takes `width:` and `height:`, which resize each frame as soon as it is read.
+
 ### Edit an animation
 
 Shorten, speed up, and shrink a recording. Every method returns a new animation:
@@ -154,7 +162,11 @@ Flipbook.read_animation("animation.gif")
 
 ### Limits
 
-`max_pixels:`, `max_frames:`, and `max_total_pixels:` can lower the decoder's resource limits for untrusted files.
+`max_pixels:`, `max_frames:`, and `max_total_pixels:` can lower the decoder's resource limits for untrusted files. `max_total_pixels:` counts the pixels of all frames and defaults to 100 million, which is about 100 frames of 1280×720 pixels. Raise it for longer recordings of your own:
+
+~~~ruby
+Flipbook.read_animation("animation.gif", max_total_pixels: 1_000_000_000, width: 640)
+~~~
 
 ### API contracts
 
@@ -175,7 +187,7 @@ flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 ~~~
 
-Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 4` encodes four frames at a time. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 4` encodes four frames at a time. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

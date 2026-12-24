@@ -36,16 +36,7 @@ module Flipbook
 
     # Keeps the aspect ratio when only one side is given.
     def resize(width: nil, height: nil)
-      raise ArgumentError, "width or height is required" unless width || height
-
-      source = frames.first
-      width = width ? Integer(width) : [(source.width * Integer(height) / source.height.to_f).round, 1].max
-      height = height ? Integer(height) : [(source.height * width / source.width.to_f).round, 1].max
-      raise ArgumentError, "width and height must be positive" unless width.positive? && height.positive?
-
-      hard_edges = frames.all? { |frame| (frame.bytes.unpack("x3C" * (frame.width * frame.height)).uniq - [0, 255]).empty? }
-      scaler = Scaler.new(source.width, source.height, width, height, hard_edges:)
-      self.class.new(frames: frames.map { |frame| scaler.scale(frame) }, delays: delays.dup, loop: self.loop)
+      self.class.new(frames: Scaler.new(width:, height:).scale_all(frames), delays: delays.dup, loop: self.loop)
     end
 
     private

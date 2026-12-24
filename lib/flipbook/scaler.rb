@@ -4,23 +4,31 @@ module Flipbook
   # Scales frames by averaging the area that each new pixel covers.
   # Rows that repeat within a frame or in the next one are scaled once.
   class Scaler
-    def initialize(source_width, source_height, width, height, hard_edges:)
-      @source_width = source_width
-      @source_height = source_height
-      @width = width
-      @height = height
-      @hard_edges = hard_edges
-      @columns = spans(source_width, width)
-      @rows = spans(source_height, height)
+    # Keeps the aspect ratio when only one side is given.
+    def initialize(width: nil, height: nil)
+      raise ArgumentError, "width or height is required" unless width || height
+
+      @width = width && Integer(width)
+      @height = height && Integer(height)
+      raise ArgumentError, "width and height must be positive" unless [@width, @height].compact.all?(&:positive?)
+
+      @alphas = []
       @narrowed = {}
       @blocks = []
       @output = []
     end
 
+    # Frames without soft alpha, such as those of a GIF, keep hard edges.
+    def scale_all(frames)
+      harden(frames.map { |frame| scale(frame) }.to_a)
+    end
+
     def scale(image)
+      measure(image) unless @source_width
       raise ArgumentError, "frame dimensions must match" unless image.width == @source_width && image.height == @source_height
 
       bytes = image.bytes
+      @alphas |= bytes.unpack("x3C" * (@source_width * @source_height)).uniq
       row_size = @source_width * 4
       previous = @narrowed
       @narrowed = {}
@@ -39,6 +47,25 @@ module Flipbook
     end
 
     private
+
+    def measure(image)
+      @source_width = image.width
+      @source_height = image.height
+      @width ||= [(@source_width * @height / @source_height.to_f).round, 1].max
+      @height ||= [(@source_height * @width / @source_width.to_f).round, 1].max
+      @columns = spans(@source_width, @width)
+      @rows = spans(@source_height, @height)
+    end
+
+    # Runs after the last frame, because one frame with soft alpha keeps all of them soft.
+    def harden(frames)
+      return frames unless @alphas.include?(0) && (@alphas - [0, 255]).empty?
+
+      frames.map do |frame|
+        pixels = frame.bytes.unpack("N*").map! { |pixel| pixel & 255 < 128 ? 0 : pixel | 255 }
+        Tessel::Image.from_rgba(@width, @height, pixels.pack("N*"))
+      end
+    end
 
     # Lists the first source index and the share of each source pixel for every target pixel.
     def spans(source, target)
@@ -82,7 +109,6 @@ module Flipbook
       end
       sums.each_slice(4).map do |red, green, blue, share|
         alpha = (share + (total / 2)) / total
-        alpha = alpha < 128 ? 0 : 255 if @hard_edges
         next 0 if alpha.zero?
 
         half = share / 2

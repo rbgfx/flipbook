@@ -3,8 +3,10 @@ module Flipbook
 
   def self.write: (String path, Enumerable[Tessel::Image] frames, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?, ?loop: bool | Integer, ?colors: Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]] | nil, ?dither: Symbol, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) -> String
   def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
-  def self.read_animation: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Animation
-  def self.read_images: (Array[String] paths, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?) -> Animation
+  def self.read_animation: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer, ?width: Integer?, ?height: Integer?) -> Animation
+  def self.each_frame: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) { (Tessel::Image) -> void } -> nil
+                     | (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Enumerator[Tessel::Image, nil]
+  def self.read_images: (Array[String] paths, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?, ?width: Integer?, ?height: Integer?) -> Animation
 
   class Animation < Struct[untyped]
     attr_accessor frames: Array[Tessel::Image]
@@ -30,6 +32,8 @@ module Flipbook
       def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
       def initialize: (String bytes, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> void
       def read: () -> Array[Tessel::Image]
+      def each_frame: () { (Tessel::Image) -> void } -> void
+                    | () -> Enumerator[Tessel::Image, void]
     end
 
     class Writer
@@ -51,6 +55,8 @@ module Flipbook
       attr_reader loop_setting: bool | Integer
       def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]
       def read: () -> Array[Tessel::Image]
+      def each_frame: () { (Tessel::Image) -> void } -> void
+                    | () -> Enumerator[Tessel::Image, void]
     end
 
     def self.read: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Array[Tessel::Image]

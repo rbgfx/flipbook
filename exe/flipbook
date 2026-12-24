@@ -12,11 +12,13 @@ USAGE = <<~TEXT
   options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--width N] [--height N]
            [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
            [--dither none|ordered|floyd_steinberg] [--fuzz 0..255] [--jobs N] [--force]
+           [--max-total-pixels N]
 
   Makes an animation from PNG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
   The output extension (.gif, .png, .apng) selects the format.
   --fuzz keeps pixels that changed by at most that much per channel, which makes videos smaller.
   --jobs encodes that many frames at a time.
+  --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
 TEXT
 
@@ -25,8 +27,8 @@ def usage_error(message)
   exit 2
 end
 
-def info(path)
-  animation = Flipbook.read_animation(path)
+def info(path, limits)
+  animation = Flipbook.read_animation(path, **limits)
   frame = animation.frames.first
   loops = { true => "forever", false => "no" }.fetch(animation.loop, animation.loop)
   puts "size: #{frame.width}x#{frame.height}", "frames: #{animation.frames.length}", "duration: #{animation.duration.to_f.round(3)} s", "loop: #{loops}"
@@ -35,6 +37,7 @@ end
 edits = {}
 timing = {}
 options = {}
+limits = {}
 output = nil
 force = false
 parser = OptionParser.new do |opts|
@@ -53,6 +56,7 @@ parser = OptionParser.new do |opts|
   opts.on("--dither MODE", %i[none ordered floyd_steinberg]) { |mode| options[:dither] = mode }
   opts.on("--fuzz N", Integer) { |difference| options[:fuzz] = difference }
   opts.on("--jobs N", Integer) { |count| options[:jobs] = count }
+  opts.on("--max-total-pixels N", Integer) { |count| limits[:max_total_pixels] = count }
   opts.on("--force") { force = true }
   opts.on("-h", "--help") do
     puts USAGE
@@ -68,7 +72,7 @@ begin
   parser.parse!(ARGV)
   if ARGV.first == "info"
     usage_error("info expects one file") unless ARGV.length == 2
-    info(ARGV.last)
+    info(ARGV.last, limits)
     exit
   end
   usage_error("an input file is required") if ARGV.empty?
@@ -76,7 +80,9 @@ begin
   usage_error("an output path with -o is required") unless output
   abort "flipbook: refusing to overwrite #{output}; use --force" if File.exist?(output) && !force
 
-  animation = timing.empty? ? Flipbook.read_animation(ARGV.first) : Flipbook.read_images(ARGV, **timing)
+  # Without a selection of frames, resizing while reading saves the memory for their full size.
+  size = edits[:frames] ? {} : edits.delete(:size) || {}
+  animation = timing.empty? ? Flipbook.read_animation(ARGV.first, **limits, **size) : Flipbook.read_images(ARGV, **timing, **size)
   animation = animation.slice(edits[:frames]) if edits[:frames]
   animation = animation.speed(edits[:speed]) if edits[:speed]
   animation = animation.reverse if edits[:reverse]

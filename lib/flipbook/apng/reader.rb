@@ -21,10 +21,17 @@ module Flipbook
       end
 
       def read
+        each_frame.to_a
+      end
+
+      # Yields each frame as soon as it is decoded and keeps none of them.
+      def each_frame
+        return enum_for(:each_frame) unless block_given?
+
         controls = parse
         @delays = controls.map(&:delay)
         canvas = Tessel::Image.new(@width, @height)
-        controls.each_with_index.map do |control, index|
+        controls.each_with_index do |control, index|
           restore = canvas.dup if control.disposal == 2 && index.positive?
           blend = control.blend.zero? ? :copy : :alpha
           canvas.blit(decode_frame(control), control.left, control.top, blend:)
@@ -34,7 +41,7 @@ module Flipbook
           elsif control.disposal.positive?
             canvas.fill_rect(control.left, control.top, control.width, control.height, [0, 0, 0, 0])
           end
-          frame
+          yield frame
         end
       end
 
@@ -103,7 +110,7 @@ module Flipbook
         @frame_count, plays = data.unpack("N2")
         raise Error, "APNG contains no frames" if @frame_count.zero?
         raise Error, "APNG frame limit exceeded" if @frame_count > @max_frames
-        raise Error, "APNG total pixel limit exceeded" if @frame_count * @width * @height > @max_total_pixels
+        raise Error, "APNG total pixel limit exceeded; pass a larger max_total_pixels to read it" if @frame_count * @width * @height > @max_total_pixels
 
         @loop_setting = { 0 => true, 1 => false }.fetch(plays, plays)
       end

@@ -52,26 +52,45 @@ module Flipbook
     read_animation(path, **options).frames
   end
 
-  def read_animation(path, **options)
-    bytes = File.binread(path)
-    reader = (bytes.start_with?(Tessel::SIGNATURE) ? APNG::Reader : GIF::Reader).new(bytes, **options)
-    Animation.new(frames: reader.read, delays: reader.delays, loop: reader.loop_setting)
+  # Yields one frame at a time without keeping the others in memory.
+  def each_frame(path, **options, &block)
+    return enum_for(:each_frame, path, **options) unless block
+
+    open_reader(path, options).each_frame(&block)
+    nil
   end
 
-  # Makes an animation from still images, one frame per file.
-  def read_images(paths, fps: nil, delay: nil)
+  # With a width or height, each frame is resized as soon as it is read, and its full size is forgotten.
+  def read_animation(path, width: nil, height: nil, **options)
+    reader = open_reader(path, options)
+    frames = width || height ? Scaler.new(width:, height:).scale_all(reader.each_frame) : reader.read
+    Animation.new(frames:, delays: reader.delays, loop: reader.loop_setting)
+  end
+
+  def open_reader(path, options)
+    bytes = File.binread(path)
+    (bytes.start_with?(Tessel::SIGNATURE) ? APNG::Reader : GIF::Reader).new(bytes, **options)
+  end
+  private_class_method :open_reader
+
+  # Makes an animation from still images, one frame per file. It resizes them like read_animation.
+  def read_images(paths, fps: nil, delay: nil, width: nil, height: nil)
     raise TypeError, "paths must be an array" unless paths.is_a?(Array)
     raise ArgumentError, "at least one image is required" if paths.empty?
 
     delays = Timing.delays(paths.length, fps:, delay:, warn_short: false)
-    frames = paths.map do |path|
-      Tessel.read(path)
+    first = nil
+    images = paths.lazy.map do |path|
+      image = Tessel.read(path)
+      size = "#{image.width}x#{image.height}"
+      first ||= size
+      raise ArgumentError, "images must have the same size: #{path} is #{size}, but #{paths.first} is #{first}" unless size == first
+
+      image
     rescue Tessel::DecodeError, Tessel::UnsupportedError, Tessel::LimitError => e
       raise Error, "#{path}: #{e.message}"
     end
-    sizes = frames.map { |frame| "#{frame.width}x#{frame.height}" }
-    other = sizes.index { |size| size != sizes.first }
-    raise ArgumentError, "images must have the same size: #{paths[other]} is #{sizes[other]}, but #{paths.first} is #{sizes.first}" if other
+    frames = width || height ? Scaler.new(width:, height:).scale_all(images) : images.to_a
 
     Animation.new(frames:, delays:, loop: true)
   end

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add `Flipbook.each_frame`, which reads a GIF or APNG file one frame at a time without keeping the others in memory.
+- Add `width:` and `height:` to `read_images` and `read_animation`, which resize each frame as soon as it is read. The command does the same with `--width` and `--height`, and needed 0.55 GB instead of 2.1 GB for 300 screenshots of 1440×900 pixels at `--width 640`.
+- Add `--max-total-pixels` to the command, and name `max_total_pixels:` in the error. The command could not read long screen recordings that it had written, because the limit was fixed at 100 million pixels.
 - Add `jobs:` to `Flipbook.write` and both writers, and `--jobs` to the command, to encode several GIF or APNG frames at a time in separate processes. The file is the same.
 - Add `fuzz:` to `Flipbook.write` and both writers, and `--fuzz` to the command, to keep pixels that hardly changed since the previous frame. GIF and APNG files made from videos become several times smaller.
 - Speed up GIF reading, by about a third for screen recordings and a sixth for camera clips.
