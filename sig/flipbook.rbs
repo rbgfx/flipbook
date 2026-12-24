@@ -33,7 +33,7 @@ module Flipbook
     end
 
     class Writer
-      def self.open: (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?optimize: bool) { (Writer) -> void } -> String
+      def self.open: (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?optimize: bool, ?jobs: Integer) { (Writer) -> void } -> String
       def add: (Tessel::Image image, delay: Numeric) -> Writer
       def close: () -> Writer
     end

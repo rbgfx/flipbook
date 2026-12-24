@@ -5,24 +5,26 @@ require "stringio"
 module Flipbook
   module APNG
     class Writer
+      include FrameQueue
+
       def self.open(path, **options, &block)
         Output.open(self, path, **options, &block)
       end
 
-      def initialize(io, width:, height:, loop: true, optimize: true, buffered: nil)
+      def initialize(io, width:, height:, loop: true, optimize: true, jobs: 1, buffered: nil)
         @io = io
         @width = Integer(width)
         @height = Integer(height)
         raise ArgumentError, "APNG dimensions must be between 1 and 2147483647" unless @width.between?(1, 2_147_483_647) && @height.between?(1, 2_147_483_647)
         raise TypeError, "optimize must be true or false" unless [true, false].include?(optimize)
 
+        start_queue(jobs)
         @loop = loop_count(loop)
         @optimize = optimize
         @buffered = buffered.nil? ? !seekable?(io) : buffered
         @frames = []
         @previous_image = nil
         @frame_count = 0
-        @sequence = 0
         @closed = false
         write_header unless @buffered
       end
@@ -33,13 +35,14 @@ module Flipbook
         raise ArgumentError, "frame dimensions must match the canvas" unless image.width == @width && image.height == @height
 
         seconds = Timing.duration(delay)
+        copy = image.dup
         if @buffered
-          @frames << [image.dup, seconds]
+          @frames << [copy, seconds]
         else
-          write_frame(image, seconds)
+          enqueue_frame(copy, @previous_image, delay_fraction(seconds), @frame_count)
         end
         @frame_count += 1
-        @previous_image = image.dup
+        @previous_image = copy
         self
       end
 
@@ -49,11 +52,12 @@ module Flipbook
 
         if @buffered
           output = StringIO.new("".b)
-          writer = self.class.new(output, width: @width, height: @height, loop: @loop, optimize: @optimize, buffered: false)
+          writer = self.class.new(output, width: @width, height: @height, loop: @loop, optimize: @optimize, jobs: @jobs, buffered: false)
           @frames.each { |image, delay| writer.add(image, delay:) }
           writer.close
           @io.write(output.string)
         else
+          finish_queue
           write_chunk("IEND", "".b)
           patch_animation_control
         end
@@ -85,30 +89,20 @@ module Flipbook
         write_chunk("acTL", [1, @loop].pack("N2"))
       end
 
-      def write_frame(image, delay)
-        rectangle = if @frame_count.zero? || !@optimize
-          [0, 0, @width, @height]
-        else
-          Diff.bounds(@previous_image, image) || [0, 0, 1, 1]
-        end
+      def write_frame(image, previous, delay, index)
+        rectangle = previous && @optimize ? Diff.bounds(previous, image) || [0, 0, 1, 1] : [0, 0, @width, @height]
         x, y, width, height = rectangle
         frame = rectangle == [0, 0, @width, @height] ? image : image.crop(x, y, width, height)
-        numerator, denominator = delay_fraction(delay)
         alpha = !frame.bytes.unpack("N*").all? { |pixel| pixel.allbits?(0xff) }
-        blend = @frame_count.zero? || alpha ? 0 : 1
-        frame = Diff.changes(@previous_image, image, rectangle) if @optimize && blend == 1
-        control = [@sequence, width, height, x, y].pack("N5") + [numerator, denominator, 0, blend].pack("n2C2")
-        write_chunk("fcTL", control)
-        @sequence += 1
+        blend = previous.nil? || alpha ? 0 : 1
+        frame = Diff.changes(previous, image, rectangle) if @optimize && blend == 1
+        # Every frame has a control chunk, and every frame but the first has a numbered data chunk.
+        sequence = [(2 * index) - 1, 0].max
+        write_chunk("fcTL", [sequence, width, height, x, y].pack("N5") + [*delay, 0, blend].pack("n2C2"))
 
         png = Tessel::PNG::Encoder.encode(frame)
         idat = png_chunks(png).select { |type, _| type == "IDAT" }.map(&:last).join
-        if @frame_count.zero?
-          write_chunk("IDAT", idat)
-        else
-          write_chunk("fdAT", [@sequence].pack("N") + idat)
-          @sequence += 1
-        end
+        previous ? write_chunk("fdAT", [sequence + 1].pack("N") + idat) : write_chunk("IDAT", idat)
       end
 
       def delay_fraction(delay)

@@ -83,6 +83,32 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_jobs_write_the_same_apng
+    random = Random.new(1)
+    frames = Array.new(5) { |index| Tessel::Image.from_rgba(20, 12, Array.new(240) { [random.rand(256), index * 40, 9, 255] }.flatten.pack("C*")) }
+    frames[3][4, 4] = [0, 0, 0, 0]
+    frames << frames.last.dup
+    Dir.mktmpdir do |directory|
+      alone, shared = %w[alone.png shared.png].map { |name| File.join(directory, name) }
+      [[frames, true], [frames.each, true], [frames, false]].each do |source, optimize|
+        Flipbook.write(alone, source, fps: 10, optimize:)
+        Flipbook.write(shared, source, fps: 10, optimize:, jobs: 2)
+        assert_equal File.binread(alone), File.binread(shared)
+      end
+      assert_equal frames.map(&:bytes), Flipbook.read(shared).map(&:bytes)
+      # A socket or pipe cannot seek, so the writer collects the frames first.
+      reader, pipe = IO.pipe(binmode: true)
+      writer = Flipbook::APNG::Writer.new(pipe, width: 20, height: 12, optimize: false, jobs: 2, buffered: true)
+      frames.each { |frame| writer.add(frame, delay: Rational(1, 10)) }
+      received = Thread.new { reader.read }
+      writer.close
+      pipe.close
+      assert_equal File.binread(alone), received.value
+      assert_raise(ArgumentError) { Flipbook.write(shared, frames, fps: 10, jobs: 0) }
+      assert_raise(ArgumentError) { Flipbook.write(shared, frames, delay: 70_000, jobs: 2) }
+    end
+  end
+
   def test_jobs_report_the_error_of_a_frame_and_keep_the_old_file
     Dir.mktmpdir do |directory|
       path = File.join(directory, "kept.gif")

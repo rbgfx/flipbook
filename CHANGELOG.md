@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Add `jobs:` to `Flipbook.write` and `GIF::Writer`, and `--jobs` to the command, to encode several GIF frames at a time in separate processes. The file is the same.
+- Add `jobs:` to `Flipbook.write` and both writers, and `--jobs` to the command, to encode several GIF or APNG frames at a time in separate processes. The file is the same.
 
 ## [0.5.0] - 2026-12-24
 

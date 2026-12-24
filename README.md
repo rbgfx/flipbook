@@ -85,15 +85,15 @@ end
 
 `Flipbook::APNG::Writer.open` works the same way without a palette.
 
-### Encode GIF frames in parallel
+### Encode frames in parallel
 
-Photographic frames and shader output take the most time, because every pixel is matched with a palette of 256 colors. `jobs:` encodes that many frames at a time, each in its own process, and writes the same file:
+Photographic GIF frames and shader output take the most time, because every pixel is matched with a palette of 256 colors. Large APNG frames that change everywhere, such as a scrolling page, take long too. `jobs:` encodes that many frames at a time, each in its own process, and writes the same file:
 
 ~~~ruby
 Flipbook.write("animation.gif", frames, fps: 30, jobs: 4)
 ~~~
 
-`GIF::Writer.open` takes `jobs:` too. Processes come from `Process.fork`, so Windows and JRuby encode one frame at a time. Small or mostly unchanged frames are written faster without it.
+`GIF::Writer.open` and `APNG::Writer.open` take `jobs:` too. Processes come from `Process.fork`, so Windows and JRuby encode one frame at a time. Small or mostly unchanged frames are written faster without it.
 
 ### APNG and frame optimization
 
@@ -163,7 +163,7 @@ flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 ~~~
 
-Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--jobs 4` encodes four GIF frames at a time. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--jobs 4` encodes four frames at a time. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

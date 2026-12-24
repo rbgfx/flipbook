@@ -5,6 +5,7 @@ require "tessel"
 require_relative "flipbook/version"
 require_relative "flipbook/timing"
 require_relative "flipbook/output"
+require_relative "flipbook/frame_queue"
 require_relative "flipbook/gif/bit_writer"
 require_relative "flipbook/gif/lzw"
 require_relative "flipbook/gif/reader"
@@ -20,15 +21,15 @@ module Flipbook
 
   module_function
 
-  # GIF frames are encoded by up to `jobs` processes at a time. APNG output ignores jobs.
+  # Frames are encoded by up to `jobs` processes at a time.
   # The default palette is :global for an array and :per_frame for any other Enumerable, which is written frame by frame.
   def write(path, frames, fps: nil, delay: nil, loop: true, colors: 256, palette: nil, dither: :floyd_steinberg, optimize: true, jobs: 1)
     extension = File.extname(String(path)).downcase
     raise ArgumentError, "output path must end in .gif, .png, or .apng" unless %w[.gif .png .apng].include?(extension)
 
     if frames.is_a?(Enumerable) && !frames.is_a?(Array)
-      options = extension == ".gif" ? { colors:, dither:, jobs:, **stream_palette(palette) } : {}
-      return write_stream(extension == ".gif" ? GIF::Writer : APNG::Writer, path, frames, fps:, delay:, loop:, optimize:, **options)
+      options = extension == ".gif" ? { colors:, dither:, **stream_palette(palette) } : {}
+      return write_stream(extension == ".gif" ? GIF::Writer : APNG::Writer, path, frames, fps:, delay:, loop:, optimize:, jobs:, **options)
     end
     raise TypeError, "frames must be an array or another Enumerable of Tessel::Image values" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
     raise ArgumentError, "at least one frame is required" if frames.empty?
@@ -39,7 +40,7 @@ module Flipbook
     if extension == ".gif"
       write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:, jobs:)
     else
-      APNG::Writer.open(path, width: frames.first.width, height: frames.first.height, loop:, optimize:) do |writer|
+      APNG::Writer.open(path, width: frames.first.width, height: frames.first.height, loop:, optimize:, jobs:) do |writer|
         frames.zip(delays).each do |frame, frame_delay|
           writer.add(frame, delay: frame_delay)
         end

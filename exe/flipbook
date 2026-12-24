@@ -15,7 +15,7 @@ USAGE = <<~TEXT
 
   Makes an animation from PNG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
   The output extension (.gif, .png, .apng) selects the format.
-  --jobs encodes that many GIF frames at a time.
+  --jobs encodes that many frames at a time.
   Frame numbers start at 0. A negative number counts from the end.
 TEXT
 
