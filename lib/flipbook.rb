@@ -97,6 +97,23 @@ module Flipbook
     Animation.new(frames:, delays:, loop: true)
   end
 
+  # Makes an animation from one image that holds the frames in a grid, from left to right and from top to bottom.
+  def read_sheet(path, columns:, rows: 1, fps: nil, delay: nil)
+    raise ArgumentError, "columns and rows must be positive integers" unless [columns, rows].all? { |count| count.is_a?(Integer) && count.positive? }
+
+    delays = Timing.delays(columns * rows, fps:, delay:, warn_short: false)
+    sheet = Tessel.read(path)
+    unless (sheet.width % columns).zero? && (sheet.height % rows).zero?
+      raise ArgumentError, "#{path} is #{sheet.width}x#{sheet.height}, which is not divisible into #{columns}x#{rows} frames"
+    end
+
+    width, height = sheet.width / columns, sheet.height / rows
+    frames = Array.new(columns * rows) { |index| sheet.crop(index % columns * width, index / columns * height, width, height) }
+    Animation.new(frames:, delays:, loop: true)
+  rescue Tessel::DecodeError, Tessel::UnsupportedError, Tessel::LimitError => e
+    raise Error, "#{path}: #{e.message}"
+  end
+
   def write_gif(path, frames, delays, loop:, colors:, palette:, dither:, optimize:, jobs:, fuzz:)
     transparent = frames.any? { |frame| Diff.transparent?(frame) }
     global_palette = if palette == :per_frame

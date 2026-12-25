@@ -7,6 +7,7 @@ module Flipbook
   def self.each_frame: (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) { (Tessel::Image) -> void } -> nil
                      | (String path, ?max_pixels: Integer, ?max_frames: Integer, ?max_total_pixels: Integer) -> Enumerator[Tessel::Image, nil]
   def self.read_images: (Array[String] paths, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?, ?width: Integer?, ?height: Integer?) -> Animation
+  def self.read_sheet: (String path, columns: Integer, ?rows: Integer, ?fps: Numeric?, ?delay: Numeric | Array[Numeric]?) -> Animation
 
   class Animation < Struct[untyped]
     attr_accessor frames: Array[Tessel::Image]
@@ -19,6 +20,7 @@ module Flipbook
     def speed: (Numeric factor) -> Animation
     def +: (Animation other) -> Animation
     def crop: (Integer x, Integer y, Integer width, Integer height) -> Animation
+    def sheet: (?columns: Integer) -> Tessel::Image
     def resize: (?width: Integer?, ?height: Integer?) -> Animation
   end
 

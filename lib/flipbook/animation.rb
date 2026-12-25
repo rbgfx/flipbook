@@ -58,6 +58,18 @@ module Flipbook
       self.class.new(frames: Scaler.new(width:, height:).scale_all(frames), delays: delays.dup, loop: self.loop)
     end
 
+    # All frames in one image, from left to right and from top to bottom. Places after the last frame stay transparent.
+    def sheet(columns: frames.length)
+      raise ArgumentError, "columns must be a positive integer" unless columns.is_a?(Integer) && columns.positive?
+
+      width, height = frames.first.width, frames.first.height
+      columns = [columns, frames.length].min
+      frames.each_with_index.with_object(Tessel::Image.new(width * columns, height * frames.length.fdiv(columns).ceil)) do |(frame, index), image|
+        row, column = index.divmod(columns)
+        image.blit(frame, column * width, row * height, blend: :copy)
+      end
+    end
+
     private
 
     def drop_short(timed)

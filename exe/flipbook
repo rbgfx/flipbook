@@ -7,17 +7,20 @@ require "flipbook"
 USAGE = <<~TEXT
   usage: flipbook info FILE
          flipbook IMAGE... (--fps N | --delay SECONDS) -o OUTPUT [options]
+         flipbook SHEET --grid COLUMNSxROWS (--fps N | --delay SECONDS) -o OUTPUT [options]
          flipbook ANIMATION... [--fps N | --delay SECONDS] -o OUTPUT [options]
 
   options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--crop WxH+X+Y]
-           [--width N] [--height N]
+           [--width N] [--height N] [--sheet COLUMNS]
            [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
            [--dither none|ordered|floyd_steinberg] [--fuzz 0..255] [--jobs N] [--force]
            [--max-total-pixels N]
 
-  Makes an animation from PNG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
+  Makes an animation from PNG, JPEG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
   Several GIF or APNG files play one after another. --fps and --delay replace the delays of their frames.
   The output extension (.gif, .png, .apng) selects the format.
+  --grid 8x2 cuts one image into 8 columns and 2 rows of frames. --sheet 8 writes all frames into one
+  still image with 8 columns.
   --fuzz keeps pixels that changed by at most that much per channel, which makes videos smaller.
   --jobs encodes that many frames at a time.
   --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
@@ -47,6 +50,8 @@ timing = {}
 options = {}
 limits = {}
 output = nil
+grid = nil
+columns = nil
 force = false
 parser = OptionParser.new do |opts|
   opts.on("-o", "--output PATH") { |path| output = path }
@@ -58,6 +63,8 @@ parser = OptionParser.new do |opts|
   opts.on("--crop AREA", /\A(\d+)x(\d+)\+(\d+)\+(\d+)\z/) { |_, *area| edits[:crop] = area.map { |number| Integer(number, 10) } }
   opts.on("--width N", Integer) { |width| (edits[:size] ||= {})[:width] = width }
   opts.on("--height N", Integer) { |height| (edits[:size] ||= {})[:height] = height }
+  opts.on("--grid GRID", /\A(\d+)x(\d+)\z/) { |_, *counts| grid = counts.map { |number| Integer(number, 10) } }
+  opts.on("--sheet COLUMNS", Integer) { |count| columns = count }
   opts.on("--loop N", Integer) { |count| options[:loop] = count }
   opts.on("--no-loop") { options[:loop] = false }
   opts.on("--colors N", Integer) { |count| options[:colors] = count }
@@ -86,15 +93,18 @@ begin
   end
   usage_error("an input file is required") if ARGV.empty?
   stills = ARGV.reject { |path| animation?(path) }
-  usage_error("images need --fps or --delay") if stills == ARGV && ARGV.length > 1 && timing.empty?
+  usage_error("--grid expects one image") if grid && (ARGV.length > 1 || stills.empty?)
+  usage_error("images need --fps or --delay") if stills == ARGV && (ARGV.length > 1 || grid) && timing.empty?
   usage_error("images and animations cannot be mixed: #{stills.first} has no animation") if stills.any? && stills != ARGV
   usage_error("an output path with -o is required") unless output
   abort "flipbook: refusing to overwrite #{output}; use --force" if File.exist?(output) && !force
   abort "flipbook: output directory not found: #{File.dirname(output)}" unless File.directory?(File.dirname(output))
 
   # Without a selection of frames or an area, resizing while reading saves the memory for their full size.
-  size = edits[:frames] || edits[:crop] ? {} : edits.delete(:size) || {}
-  if stills.any? && timing.any?
+  size = grid || edits[:frames] || edits[:crop] ? {} : edits.delete(:size) || {}
+  if grid
+    animation = Flipbook.read_sheet(ARGV.first, columns: grid[0], rows: grid[1], **timing)
+  elsif stills.any? && timing.any?
     animation = Flipbook.read_images(ARGV, **timing, **size)
   else
     animation = ARGV.map { |path| Flipbook.read_animation(path, **limits, **size) }.inject(:+)
@@ -108,7 +118,11 @@ begin
     animation = animation.crop(x, y, width, height)
   end
   animation = animation.resize(**edits[:size]) if edits[:size]
-  animation.write(output, **options)
+  if columns
+    animation.sheet(columns:).write(output)
+  else
+    animation.write(output, **options)
+  end
   puts output
 rescue OptionParser::ParseError => e
   usage_error(e.message)

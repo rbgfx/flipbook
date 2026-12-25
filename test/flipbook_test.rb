@@ -789,6 +789,34 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_sprite_sheets_become_animations_and_back
+    colors = Array.new(5) { |index| [index * 50, 10, 200, index == 4 ? 128 : 255] }
+    frames = colors.map { |color| Tessel::Image.new(3, 2, fill: color) }
+    clip = Flipbook::Animation.new(frames:, delays: [Rational(1, 5)] * 5, loop: true)
+    assert_equal [[15, 2], [3, 10], [15, 2]], [clip.sheet, clip.sheet(columns: 1), clip.sheet(columns: 9)].map { |image| [image.width, image.height] }
+    [0, 1.5].each { |columns| assert_raise(ArgumentError) { clip.sheet(columns:) } }
+
+    Dir.mktmpdir do |directory|
+      sheet, animation, back = %w[sheet.png walk.apng back.png].map { |name| File.join(directory, name) }
+      clip.sheet(columns: 3).write(sheet)
+      read = Flipbook.read_sheet(sheet, columns: 3, rows: 2, fps: 5)
+      assert_equal frames.map(&:bytes), read.frames.first(5).map(&:bytes)
+      assert_equal [6, [0, 0, 0, 0], clip.delays.first], [read.frames.length, read.frames.last[0, 0], read.delays.last]
+      error = assert_raise(ArgumentError) { Flipbook.read_sheet(sheet, columns: 2, fps: 5) }
+      assert_match(/9x4, which is not divisible into 2x1 frames/, error.message)
+      assert_raise(ArgumentError) { Flipbook.read_sheet(sheet, columns: 3, rows: 0, fps: 5) }
+
+      _, err, status = run_command(sheet, "--grid", "3x2", "--fps", "5", "--frames", "0..4", "-o", animation)
+      assert_equal 0, status, err
+      assert_equal frames.map(&:bytes), Flipbook.read(animation).map(&:bytes)
+      _, err, status = run_command(animation, "--sheet", "3", "-o", back)
+      assert_equal 0, status, err
+      assert_equal Tessel.read(sheet).bytes, Tessel.read(back).bytes
+      assert_equal 2, run_command(sheet, "--grid", "3x2", "-o", animation, "--force").last
+      assert_equal 2, run_command(animation, "--grid", "3x2", "--fps", "5", "-o", back, "--force").last
+    end
+  end
+
   def test_animations_are_cropped_and_joined
     colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
     frames = colors.each_index.map { |shift| Tessel::Image.from_rgba(3, 1, colors.rotate(shift).flatten.pack("C*")) }
