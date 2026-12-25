@@ -34,6 +34,25 @@ module Flipbook
       self.class.new(frames: timed.map(&:first), delays: timed.map(&:last), loop: self.loop)
     end
 
+    # Plays the other animation after this one, which decides the loop setting.
+    def +(other)
+      raise TypeError, "only an animation can follow an animation" unless other.is_a?(Animation)
+
+      sizes = [self, other].map { |animation| "#{animation.frames.first.width}x#{animation.frames.first.height}" }
+      raise ArgumentError, "animations must have the same size, got #{sizes.join(" and ")}" unless sizes.uniq.one?
+
+      self.class.new(frames: frames + other.frames, delays: delays + other.delays, loop: self.loop)
+    end
+
+    def crop(x, y, width, height)
+      frame = frames.first
+      inside = [x, y, width, height].all?(Integer) && x >= 0 && y >= 0 && width.positive? && height.positive? &&
+               x + width <= frame.width && y + height <= frame.height
+      raise ArgumentError, "the crop #{width}x#{height}+#{x}+#{y} must lie inside the #{frame.width}x#{frame.height} frame" unless inside
+
+      self.class.new(frames: frames.map { |image| image.crop(x, y, width, height) }, delays: delays.dup, loop: self.loop)
+    end
+
     # Keeps the aspect ratio when only one side is given.
     def resize(width: nil, height: nil)
       self.class.new(frames: Scaler.new(width:, height:).scale_all(frames), delays: delays.dup, loop: self.loop)
