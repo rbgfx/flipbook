@@ -69,6 +69,8 @@ module Flipbook
 
   def open_reader(path, options)
     bytes = File.binread(path)
+    raise Error, "#{path}: not a GIF or APNG file" unless bytes.start_with?("GIF", Tessel::SIGNATURE)
+
     (bytes.start_with?(Tessel::SIGNATURE) ? APNG::Reader : GIF::Reader).new(bytes, **options)
   end
   private_class_method :open_reader

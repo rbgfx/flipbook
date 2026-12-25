@@ -765,6 +765,18 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_command_explains_files_that_it_cannot_use
+    Dir.mktmpdir do |directory|
+      missing, text, still = %w[missing.png text.gif still.png].map { |name| File.join(directory, name) }
+      File.write(text, "junk")
+      solid([255, 0, 0, 255]).write(still)
+
+      assert_equal ["", "flipbook: No such file or directory - #{missing}\n", 1], run_command("info", missing)
+      assert_equal ["", "flipbook: #{text}: not a GIF or APNG file\n", 1], run_command("info", text)
+      assert_equal ["", "flipbook: output directory not found: #{missing}\n", 1], run_command(still, "--fps", "2", "-o", File.join(missing, "a.gif"))
+    end
+  end
+
   private
 
   def channel_differences(first, second)
