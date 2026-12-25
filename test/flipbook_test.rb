@@ -384,6 +384,30 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_reader_accepts_small_faults
+    # With a code size of 7, each code is one byte: clear, the pixels 1, 2, 3, and 1, and the end.
+    read = lambda do |frame: [0, 0, 2, 2], disposal: 0, size: 7, data: [128, 1, 2, 3, 1, 129].pack("C*")|
+      control = [0x21, 0xf9, 4, disposal << 2, 10, 0, 0].pack("C4vC2")
+      palette = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255].pack("C*")
+      blocks = [0x2c, *frame, 0, size, data.bytesize].pack("Cv4C3") + data + "\0"
+      Flipbook::GIF::Reader.new("GIF89a".b + [2, 2, 0x81, 0, 0].pack("v2C3") + palette + (control + blocks) * 2 + ";").read
+    end
+    red, green, blue, clear = [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]
+    colors = ->(image) { [[0, 0], [1, 0], [0, 1], [1, 1]].map { |x, y| image[x, y] } }
+
+    assert_equal [red, green, blue, red], colors.call(read.call.last)
+    assert_equal [clear, red, clear, blue], colors.call(read.call(frame: [1, 0, 2, 2]).last)
+    assert_equal [clear] * 4, colors.call(read.call(frame: [5, 5, 2, 2]).last)
+    assert_equal [red, green, clear, clear], colors.call(read.call(frame: [0, 0, 2, 1]).last)
+    [4, 5, 7].each { |disposal| assert_equal [red, green, blue, red], colors.call(read.call(disposal: disposal).last) }
+    # The codes have 12 bits: clear, 1, 2, 3, 1, and the end.
+    codes = [2048, 1, 2, 3, 1, 2049].each_with_index.sum { |code, index| code << (index * 12) }
+    assert_equal [red, green, blue, red], colors.call(read.call(size: 11, data: codes.digits(256).pack("C*")).last)
+    assert_raise(Flipbook::Error) { read.call(size: 11, data: [2048 | 300 << 12].pack("V")) }
+    assert_raise(Flipbook::Error) { read.call(frame: [0, 0, 2, 3]) }
+    assert_raise(Flipbook::Error) { read.call(frame: [0, 0, 60_000, 60_000]) }
+  end
+
   def test_gif_reader_rejects_truncated_and_over_limit_files
     image = solid([255, 0, 0, 255])
     Dir.mktmpdir do |directory|
