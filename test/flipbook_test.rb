@@ -765,6 +765,35 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_animations_are_cropped_and_joined
+    colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+    frames = colors.each_index.map { |shift| Tessel::Image.from_rgba(3, 1, colors.rotate(shift).flatten.pack("C*")) }
+    clip = Flipbook::Animation.new(frames: frames, delays: [Rational(1, 10), Rational(1, 5), Rational(3, 10)], loop: 2)
+
+    cropped = clip.crop(1, 0, 2, 1)
+    assert_equal [2, 1], [cropped.frames.first.width, cropped.frames.first.height]
+    assert_equal colors.rotate(1), cropped.frames.map { |frame| frame[0, 0] }
+    assert_equal 3, clip.frames.first.width
+    [[2, 0, 2, 1], [-1, 0, 1, 1], [0, 0, 0, 1], [0.5, 0, 1, 1]].each { |area| assert_raise(ArgumentError) { clip.crop(*area) } }
+
+    joined = clip + clip.reverse
+    assert_equal [6, clip.duration * 2, 2], [joined.frames.length, joined.duration, joined.loop]
+    assert_equal clip.delays + clip.delays.reverse, joined.delays
+    assert_raise(ArgumentError) { clip + cropped }
+    assert_raise(TypeError) { clip + 1 }
+
+    Dir.mktmpdir do |directory|
+      source, output = %w[source.gif output.gif].map { |name| File.join(directory, name) }
+      clip.write(source)
+      assert_equal ["#{output}\n", "", 0], run_command(source, "--crop", "2x1+1+0", "--width", "4", "-o", output)
+      result = Flipbook.read_animation(output)
+      assert_equal [4, 2], [result.frames.first.width, result.frames.first.height]
+      assert_equal colors.rotate(1), result.frames.map { |frame| frame[0, 0] }
+      assert_equal 1, run_command(source, "--crop", "4x1+0+0", "-o", output, "--force").last
+      assert_equal 2, run_command(source, "--crop", "4x1", "-o", output, "--force").last
+    end
+  end
+
   def test_command_explains_files_that_it_cannot_use
     Dir.mktmpdir do |directory|
       missing, text, still = %w[missing.png text.gif still.png].map { |name| File.join(directory, name) }

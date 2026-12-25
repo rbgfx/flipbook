@@ -155,6 +155,8 @@ Flipbook.read_animation("animation.gif")
 - `slice(range)` keeps the frames in a range, counted from 0.
 - `speed(factor)` divides the delays. Browsers slow down frames shorter than 1/50 second, so `speed` drops frames when an animation would become faster than that.
 - `reverse` plays the frames backwards.
+- `crop(x, y, width, height)` keeps an area of every frame, with `x` and `y` counted from the top left corner.
+- `first + second` plays one animation after another. Both must have the same size. `clip + clip.reverse` plays forwards and backwards.
 - `resize(width:, height:)` averages the source pixels of each new pixel. Give one side to keep the aspect ratio. Whole-number enlargements keep pixel art sharp.
 - `write(path)` keeps the delays and the loop setting. It takes the other options of `Flipbook.write`, such as `colors:` and `loop:`.
 
@@ -187,7 +189,7 @@ flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 ~~~
 
-Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, size. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 4` encodes four frames at a time. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. The edits run in the order frames, speed, reverse, crop, size. `--crop 320x240+10+20` keeps an area of 320×240 pixels that begins 10 pixels from the left and 20 from the top. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 4` encodes four frames at a time. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

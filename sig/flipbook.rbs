@@ -17,6 +17,8 @@ module Flipbook
     def slice: (Range[Integer?] range) -> Animation
     def reverse: () -> Animation
     def speed: (Numeric factor) -> Animation
+    def +: (Animation other) -> Animation
+    def crop: (Integer x, Integer y, Integer width, Integer height) -> Animation
     def resize: (?width: Integer?, ?height: Integer?) -> Animation
   end
 

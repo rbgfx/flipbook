@@ -9,7 +9,8 @@ USAGE = <<~TEXT
          flipbook IMAGE... (--fps N | --delay SECONDS) -o OUTPUT [options]
          flipbook ANIMATION -o OUTPUT [options]
 
-  options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--width N] [--height N]
+  options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--crop WxH+X+Y]
+           [--width N] [--height N]
            [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
            [--dither none|ordered|floyd_steinberg] [--fuzz 0..255] [--jobs N] [--force]
            [--max-total-pixels N]
@@ -47,6 +48,7 @@ parser = OptionParser.new do |opts|
   opts.on("--frames RANGE", /\A(-?\d+)?\.\.(-?\d+)?\z/) { |_, first, last| edits[:frames] = first&.to_i..last&.to_i }
   opts.on("--speed FACTOR", Float) { |factor| edits[:speed] = factor }
   opts.on("--reverse") { edits[:reverse] = true }
+  opts.on("--crop AREA", /\A(\d+)x(\d+)\+(\d+)\+(\d+)\z/) { |_, *area| edits[:crop] = area.map { |number| Integer(number, 10) } }
   opts.on("--width N", Integer) { |width| (edits[:size] ||= {})[:width] = width }
   opts.on("--height N", Integer) { |height| (edits[:size] ||= {})[:height] = height }
   opts.on("--loop N", Integer) { |count| options[:loop] = count }
@@ -81,12 +83,16 @@ begin
   abort "flipbook: refusing to overwrite #{output}; use --force" if File.exist?(output) && !force
   abort "flipbook: output directory not found: #{File.dirname(output)}" unless File.directory?(File.dirname(output))
 
-  # Without a selection of frames, resizing while reading saves the memory for their full size.
-  size = edits[:frames] ? {} : edits.delete(:size) || {}
+  # Without a selection of frames or an area, resizing while reading saves the memory for their full size.
+  size = edits[:frames] || edits[:crop] ? {} : edits.delete(:size) || {}
   animation = timing.empty? ? Flipbook.read_animation(ARGV.first, **limits, **size) : Flipbook.read_images(ARGV, **timing, **size)
   animation = animation.slice(edits[:frames]) if edits[:frames]
   animation = animation.speed(edits[:speed]) if edits[:speed]
   animation = animation.reverse if edits[:reverse]
+  if edits[:crop]
+    width, height, x, y = edits[:crop]
+    animation = animation.crop(x, y, width, height)
+  end
   animation = animation.resize(**edits[:size]) if edits[:size]
   animation.write(output, **options)
   puts output

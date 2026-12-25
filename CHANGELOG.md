@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Cut an area out of an animation with `Animation#crop`, and with `--crop 320x240+10+20` in the command. Play one animation after another with `+`.
 - Add `Flipbook.each_frame`, which reads a GIF or APNG file one frame at a time without keeping the others in memory.
 - Add `width:` and `height:` to `read_images` and `read_animation`, which resize each frame as soon as it is read. The command does the same with `--width` and `--height`, and needed 0.55 GB instead of 2.1 GB for 300 screenshots of 1440×900 pixels at `--width 640`.
 - Add `--max-total-pixels` to the command, and name `max_total_pixels:` in the error. The command could not read long screen recordings that it had written, because the limit was fixed at 100 million pixels.
