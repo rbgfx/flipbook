@@ -8,6 +8,7 @@
 - Add `jobs:` to `Flipbook.write` and both writers, and `--jobs` to the command, to encode several GIF or APNG frames at a time in separate processes. The file is the same.
 - Add `fuzz:` to `Flipbook.write` and both writers, and `--fuzz` to the command, to keep pixels that hardly changed since the previous frame. GIF and APNG files made from videos become several times smaller.
 - Speed up GIF reading, by about a third for screen recordings and a sixth for camera clips.
+- Name a file that is not an animation, and an output directory that does not exist, in the errors of the command.
 
 ## [0.5.0] - 2026-12-24
 
