@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-25
 
 - Cut an area out of an animation with `Animation#crop`, and with `--crop 320x240+10+20` in the command. Play one animation after another with `+`.
 - Add `Flipbook.each_frame`, which reads a GIF or APNG file one frame at a time without keeping the others in memory.
