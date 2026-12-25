@@ -34,6 +34,7 @@ module Flipbook
 
         @global_palette = read_palette(1 << ((packed & 7) + 1)) if (packed & 0x80).positive?
         @delays = []
+        @decoded_pixels = 0
         @loop_setting = false
         # Browsers ignore the background color and use transparent instead.
         @canvas = Tessel::Image.new(@width, @height)
@@ -69,7 +70,8 @@ module Flipbook
           packed, delay, transparent_index = take(4).unpack("C v C")
           raise Error, "invalid GIF graphic control terminator" unless byte.zero?
           disposal = (packed >> 2) & 7
-          raise Error, "unsupported GIF disposal method" if disposal > 3
+          # Browsers read the undefined method 4 as 3, and the others as "keep the frame".
+          disposal = { 4 => 3 }.fetch(disposal, 0) if disposal > 3
 
           @control = { delay: delay, disposal:, transparent: (packed & 1).positive? ? transparent_index : nil }
         when 0xff
@@ -88,12 +90,15 @@ module Flipbook
       def read_image
         left, top, width, height, packed = take(9).unpack("v4C")
         raise Error, "invalid GIF image dimensions" if width.zero? || height.zero?
-        raise Error, "GIF image rectangle is outside the canvas" if left + width > @width || top + height > @height
+        raise Error, "GIF frame limit exceeded" if @delays.length >= @max_frames
+        # A frame can be larger than the canvas.
+        @decoded_pixels += [width * height, @width * @height].max
+        raise Error, "GIF total pixel limit exceeded; pass a larger max_total_pixels to read it" if @decoded_pixels > @max_total_pixels
 
         palette = (packed & 0x80).positive? ? read_palette(1 << ((packed & 7) + 1)) : @global_palette
         raise Error, "GIF frame has no color table" unless palette
         minimum_code_size = byte
-        raise Error, "invalid GIF LZW code size" unless minimum_code_size.between?(2, 8)
+        raise Error, "invalid GIF LZW code size" unless minimum_code_size.between?(1, 11)
 
         indices = LZW.decode(read_sub_blocks, minimum_code_size, width * height)
         indices = deinterlace(indices, width, height) if (packed & 0x40).positive?
@@ -112,13 +117,25 @@ module Flipbook
           end
         end
 
-        raise Error, "GIF frame limit exceeded" if @delays.length >= @max_frames
-        raise Error, "GIF total pixel limit exceeded; pass a larger max_total_pixels to read it" if (@delays.length + 1) * @width * @height > @max_total_pixels
         restore = @canvas.dup if disposal == 3
         transparent = @control[:transparent]
         largest = (indices.bytes.uniq - [transparent]).max
         raise Error, "GIF palette index is out of range" if largest && largest >= palette.length
 
+        visible_width = (@width - left).clamp(0, width)
+        visible_height = (@height - top).clamp(0, height)
+        if visible_width < width || visible_height < height
+          indices = indices.unpack("a#{width}" * visible_height).map { |row| row.byteslice(0, visible_width) }.join
+          width, height = visible_width, visible_height
+        end
+        paint(indices, palette, transparent, left, top, width, height) if width.positive? && height.positive?
+        @delays << Timing.decoded(@control[:delay], 100)
+        @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
+        @control = default_control
+        @canvas.dup
+      end
+
+      def paint(indices, palette, transparent, left, top, width, height)
         colors = palette.map { |red, green, blue| (red << 24) | (green << 16) | (blue << 8) | 255 }
         hole = transparent&.chr(Encoding::BINARY)
         unchanged = hole && hole * width
@@ -130,10 +147,6 @@ module Flipbook
           before.unpack("N*").zip(row.bytes).map { |pixel, index| index == transparent ? pixel : colors[index] }.pack("N*")
         end
         @canvas.blit(Tessel::Image.from_rgba(width, height, pixels.join), left, top, blend: :copy)
-        @delays << Timing.decoded(@control[:delay], 100)
-        @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
-        @control = default_control
-        @canvas.dup
       end
 
       def deinterlace(indices, width, height)
@@ -191,7 +204,7 @@ module Flipbook
       def decode(bytes, minimum_code_size, expected_size)
         clear = 1 << minimum_code_size
         ending = clear + 1
-        singles = Array.new(clear) { |index| index.chr(Encoding::BINARY) }
+        singles = Array.new([clear, 256].min) { |index| index.chr(Encoding::BINARY) }
         dictionary = singles.dup
         next_code = ending + 1
         width = minimum_code_size + 1
@@ -225,14 +238,15 @@ module Flipbook
           break if code == ending
 
           if code < next_code
-            entry = dictionary[code]
+            entry = dictionary[code] or raise Error, "invalid GIF LZW code"
           elsif code == next_code && previous
             entry = previous + singles[previous.getbyte(0)]
           else
             raise Error, "invalid GIF LZW code"
           end
           output << entry
-          raise Error, "GIF frame data exceeds its dimensions" if output.bytesize > expected_size
+          # Some programs write more pixels than the frame has.
+          return output.byteslice(0, expected_size) if output.bytesize >= expected_size
 
           if previous && next_code < 4096
             dictionary[next_code] = previous + singles[entry.getbyte(0)]
@@ -244,9 +258,7 @@ module Flipbook
           end
           previous = entry
         end
-        raise Error, "truncated GIF LZW data" unless output.bytesize == expected_size
-
-        output
+        raise Error, "truncated GIF LZW data"
       end
     end
   end
