@@ -45,11 +45,25 @@ end
 Flipbook.write("animation.gif", frames, fps: 30, loop: true)
 ~~~
 
-Turn a folder of PNG, PPM, or BMP images of one size into an animation. `read_images` returns an animation that you can [edit](#edit-an-animation). `width:` or `height:` shrinks each screenshot as soon as it is read, so hundreds of large ones fit into memory:
+Turn a folder of PNG, JPEG, PPM, or BMP images of one size into an animation. `read_images` returns an animation that you can [edit](#edit-an-animation). `width:` or `height:` shrinks each screenshot as soon as it is read, so hundreds of large ones fit into memory:
 
 ~~~ruby
 paths = Dir["frames/*.png"].sort
 Flipbook.read_images(paths, fps: 12, width: 160).write("frames.gif")
+~~~
+
+A sprite sheet holds the frames in one image. Name its columns and rows, from left to right and from top to bottom:
+
+~~~ruby
+walk = Flipbook.read_sheet("walk.png", columns: 8, rows: 2, fps: 12)
+walk.write("walk.gif")
+walk.slice(0..9).write("start.gif")
+~~~
+
+`sheet` goes the other way, and returns a `Tessel::Image` with all frames of an animation. That also shows a whole recording at a glance:
+
+~~~ruby
+Flipbook.read_animation("walk.gif").sheet(columns: 4).write("sheet.png")
 ~~~
 
 Use `delay:` in seconds instead of `fps:`. It accepts one duration or one duration per frame; `Rational(1, 30)` avoids floating-point timing drift. GIF delays use cumulative centisecond rounding. Viewers may lengthen delays below 1/50 second.
@@ -189,6 +203,8 @@ flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 flipbook animation.gif --fps 12 -o slower.gif
 flipbook intro.gif main.apng -o joined.gif
+flipbook walk.png --grid 8x2 --fps 12 -o walk.gif
+flipbook walk.gif --sheet 4 -o sheet.png
 ~~~
 
 Images need `--fps` or `--delay` in seconds and become frames in the order given. For GIF and APNG files, these options replace the delay of every frame. Several of them play one after another, and must have the same size. The edits run in the order frames, speed, reverse, crop, size. `--crop 320x240+10+20` keeps an area of 320×240 pixels that begins 10 pixels from the left and 20 from the top. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 4` encodes four frames at a time. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
