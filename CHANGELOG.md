@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Change the frame rate of a GIF or APNG file with `--fps` or `--delay` in the command. It failed with "unknown image format".
+- Play several GIF or APNG files one after another with `flipbook intro.gif main.apng -o joined.gif`.
+
 ## [0.6.0] - 2026-12-25
 
 - Cut an area out of an animation with `Animation#crop`, and with `--crop 320x240+10+20` in the command. Play one animation after another with `+`.

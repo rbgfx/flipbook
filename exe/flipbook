@@ -7,7 +7,7 @@ require "flipbook"
 USAGE = <<~TEXT
   usage: flipbook info FILE
          flipbook IMAGE... (--fps N | --delay SECONDS) -o OUTPUT [options]
-         flipbook ANIMATION -o OUTPUT [options]
+         flipbook ANIMATION... [--fps N | --delay SECONDS] -o OUTPUT [options]
 
   options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--crop WxH+X+Y]
            [--width N] [--height N]
@@ -16,6 +16,7 @@ USAGE = <<~TEXT
            [--max-total-pixels N]
 
   Makes an animation from PNG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
+  Several GIF or APNG files play one after another. --fps and --delay replace the delays of their frames.
   The output extension (.gif, .png, .apng) selects the format.
   --fuzz keeps pixels that changed by at most that much per channel, which makes videos smaller.
   --jobs encodes that many frames at a time.
@@ -33,6 +34,12 @@ def info(path, limits)
   frame = animation.frames.first
   loops = { true => "forever", false => "no" }.fetch(animation.loop, animation.loop)
   puts "size: #{frame.width}x#{frame.height}", "frames: #{animation.frames.length}", "duration: #{animation.duration.to_f.round(3)} s", "loop: #{loops}"
+end
+
+# An APNG file has its animation control chunk before the image data.
+def animation?(path)
+  bytes = File.binread(path)
+  bytes.start_with?("GIF") || (bytes.start_with?(Tessel::SIGNATURE) && bytes[/acTL|IDAT/n] == "acTL")
 end
 
 edits = {}
@@ -78,14 +85,21 @@ begin
     exit
   end
   usage_error("an input file is required") if ARGV.empty?
-  usage_error("images need --fps or --delay") if ARGV.length > 1 && timing.empty?
+  stills = ARGV.reject { |path| animation?(path) }
+  usage_error("images need --fps or --delay") if stills == ARGV && ARGV.length > 1 && timing.empty?
+  usage_error("images and animations cannot be mixed: #{stills.first} has no animation") if stills.any? && stills != ARGV
   usage_error("an output path with -o is required") unless output
   abort "flipbook: refusing to overwrite #{output}; use --force" if File.exist?(output) && !force
   abort "flipbook: output directory not found: #{File.dirname(output)}" unless File.directory?(File.dirname(output))
 
   # Without a selection of frames or an area, resizing while reading saves the memory for their full size.
   size = edits[:frames] || edits[:crop] ? {} : edits.delete(:size) || {}
-  animation = timing.empty? ? Flipbook.read_animation(ARGV.first, **limits, **size) : Flipbook.read_images(ARGV, **timing, **size)
+  if stills.any? && timing.any?
+    animation = Flipbook.read_images(ARGV, **timing, **size)
+  else
+    animation = ARGV.map { |path| Flipbook.read_animation(path, **limits, **size) }.inject(:+)
+    animation.delays = Flipbook::Timing.delays(animation.frames.length, **timing, warn_short: false) if timing.any?
+  end
   animation = animation.slice(edits[:frames]) if edits[:frames]
   animation = animation.speed(edits[:speed]) if edits[:speed]
   animation = animation.reverse if edits[:reverse]

@@ -794,6 +794,29 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_command_joins_animations_and_replaces_their_delays
+    Dir.mktmpdir do |directory|
+      first, second, still, output = %w[first.gif second.png still.png output.png].map { |name| File.join(directory, name) }
+      red, blue = [[255, 0, 0, 255], [0, 0, 255, 255]].map { |color| solid(color) }
+      Flipbook.write(first, [red, blue], delay: [0.1, 0.4], loop: 3)
+      Flipbook.write(second, [blue, red], delay: 0.2)
+      red.write(still)
+
+      assert_equal ["#{output}\n", "", 0], run_command(first, second, "-o", output)
+      joined = Flipbook.read_animation(output)
+      assert_equal [red, blue, blue, red].map(&:bytes), joined.frames.map(&:bytes)
+      assert_equal [[0.1, 0.4, 0.2, 0.2], 3], [joined.delays.map(&:to_f), joined.loop]
+
+      assert_equal ["#{output}\n", "", 0], run_command(first, "--fps", "4", "--speed", "2", "--force", "-o", output)
+      assert_equal [Rational(1, 8)] * 2, Flipbook.read_animation(output).delays
+
+      [[first, still], [still, first, "--fps", "4"]].each do |arguments|
+        _, message, status = run_command(*arguments, "--force", "-o", output)
+        assert_equal ["flipbook: images and animations cannot be mixed: #{still} has no animation", 2], [message.lines.first.chomp, status]
+      end
+    end
+  end
+
   def test_command_explains_files_that_it_cannot_use
     Dir.mktmpdir do |directory|
       missing, text, still = %w[missing.png text.gif still.png].map { |name| File.join(directory, name) }
