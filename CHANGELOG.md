@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.0] - 2026-12-25
 
 - Read GIF files that browsers show in spite of small faults: frames that reach past the canvas or hold extra pixels, undefined disposal methods, and unusual code sizes. They raised an error.
 - Change the frame rate of a GIF or APNG file with `--fps` or `--delay` in the command. It failed with "unknown image format".
