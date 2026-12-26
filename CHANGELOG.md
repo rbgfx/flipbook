@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Take a folder of images, as in `flipbook frames/ --fps 12 -o frames.gif`. The frames follow the numbers in their names, so `frame10.png` comes after `frame9.png`.
+- Make an animation smaller with `Animation#max_fps` or `--max-fps`, which drop frames and keep the speed.
 - Play an animation forwards and then backwards with `Animation#boomerang` or `--boomerang`, so that its loop has no jump.
 - Write GIF animations in 15 to 40% less time. The files stay the same.
 - Compare frames with `fuzz` in less than half the time.

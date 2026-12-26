@@ -19,6 +19,7 @@ module Flipbook
     def reverse: () -> Animation
     def boomerang: () -> Animation
     def speed: (Numeric factor) -> Animation
+    def max_fps: (Numeric rate) -> Animation
     def hold: (Numeric seconds) -> Animation
     def +: (Animation other) -> Animation
     def crop: (Integer x, Integer y, Integer width, Integer height) -> Animation
