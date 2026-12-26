@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - 2026-12-26
 
 - Add `Animation#hold` and `--hold`, which show the last frame longer before the animation starts again.
 - Turn photos upright in `read_images` and the command. Photos from a phone lay on their side.
