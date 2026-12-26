@@ -14,7 +14,7 @@ USAGE = <<~TEXT
          flipbook ANIMATION... [--fps N | --delay SECONDS] -o OUTPUT [options]
 
   options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--boomerang]
-           [--hold SECONDS] [--crop WxH+X+Y] [--width N] [--height N] [--sheet COLUMNS]
+           [--hold SECONDS] [--max-fps N] [--crop WxH+X+Y] [--width N] [--height N] [--sheet COLUMNS]
            [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
            [--dither none|ordered|floyd_steinberg] [--fuzz 0..255] [--jobs N] [--force]
            [--max-total-pixels N]
@@ -28,6 +28,7 @@ USAGE = <<~TEXT
   --fuzz keeps pixels that changed by at most that much per channel, which makes videos smaller.
   --boomerang plays the frames forwards and then backwards.
   --hold shows the last frame longer before the animation starts again.
+  --max-fps drops frames but keeps the speed, which makes files smaller.
   --jobs encodes that many frames at a time.
   --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
@@ -73,6 +74,7 @@ parser = OptionParser.new do |opts|
   opts.on("--delay SECONDS", Float) { |seconds| timing[:delay] = seconds }
   opts.on("--frames RANGE", /\A(-?\d+)?\.\.(-?\d+)?\z/) { |_, first, last| edits[:frames] = first&.to_i..last&.to_i }
   opts.on("--speed FACTOR", Float) { |factor| edits[:speed] = factor }
+  opts.on("--max-fps N", Float) { |rate| edits[:max_fps] = rate }
   opts.on("--reverse") { edits[:reverse] = true }
   opts.on("--boomerang") { edits[:boomerang] = true }
   opts.on("--hold SECONDS", Float) { |seconds| edits[:hold] = seconds }
@@ -132,6 +134,7 @@ begin
   animation = animation.reverse if edits[:reverse]
   animation = animation.boomerang if edits[:boomerang]
   animation = animation.hold(edits[:hold]) if edits[:hold]
+  animation = animation.max_fps(edits[:max_fps]) if edits[:max_fps]
   if edits[:crop]
     width, height, x, y = edits[:crop]
     animation = animation.crop(x, y, width, height)

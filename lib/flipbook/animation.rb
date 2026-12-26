@@ -39,6 +39,25 @@ module Flipbook
       self.class.new(frames: timed.map(&:first), delays: timed.map(&:last), loop: self.loop)
     end
 
+    # Drops frames above a rate and plays as long as before. Each frame that stays is the one visible at a multiple of 1/rate.
+    def max_fps(rate)
+      raise ArgumentError, "the frame rate must be a positive number" unless rate.is_a?(Numeric) && rate.real? && rate.finite? && rate.positive?
+
+      rate = Rational(rate.to_s)
+      exact = delays.map { |delay| Rational(delay.to_s) }
+      return slice(0..) if exact.all? { |delay| delay * rate >= 1 }
+
+      time = 0
+      shown = frames.zip(exact).each_with_object({}) do |(frame, delay), slots|
+        slots[(time * rate).ceil / rate] = frame
+        time += delay
+      end
+      shown.select! { |start, _frame| start < time }
+      # The last frame stays on the screen when the animation ends.
+      shown[shown.keys.last] = frames.last unless self.loop == true
+      self.class.new(frames: shown.values, delays: [*shown.keys, time].each_cons(2).map { |start, finish| finish - start }, loop: self.loop)
+    end
+
     # Shows the last frame longer, so that the end can be read before the animation starts again.
     def hold(seconds)
       raise ArgumentError, "hold must be a positive number of seconds" unless seconds.is_a?(Numeric) && seconds.real? && seconds.to_f.finite? && seconds.positive?

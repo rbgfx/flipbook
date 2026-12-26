@@ -599,6 +599,19 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [[4, 3, 2, 1], [4, 3, 2, 1]], [reds.(animation.reverse), animation.reverse.delays.map { |delay| delay * 10 }]
     assert_equal [[1, 2, 3, 4], [1, 2, 3, 19], 3], [reds.(animation.hold(1.5)), animation.hold(1.5).delays.map { |delay| delay * 10 }, animation.hold(1.5).loop]
     [0, -1, Float::NAN, "2"].each { |seconds| assert_raise(ArgumentError) { animation.hold(seconds) } }
+
+    steady = Flipbook::Animation.new(frames: Array.new(30) { |red| Tessel::Image.new(1, 1, fill: [red, 0, 0, 255]) }, delays: [Rational(1, 30)] * 30, loop: true)
+    numbers = ->(result) { result.frames.map { |frame| frame[0, 0][0] } }
+    assert_equal [[0, 3, 6, 9, 12, 15, 18, 21, 24, 27], [Rational(1, 10)], true], [numbers.(steady.max_fps(10)), steady.max_fps(10).delays.uniq, steady.max_fps(10).loop]
+    # 30 frames a second do not fit evenly into 20, but the delays stay even.
+    assert_equal [[0, 1, 3, 4, 6, 7], [Rational(1, 20)], 1], [numbers.(steady.max_fps(20)).first(6), steady.max_fps(20).delays.uniq, steady.max_fps(20).duration]
+    assert_equal steady, steady.max_fps(30)
+    paused = Flipbook::Animation.new(frames: steady.frames.first(4), delays: [0.01, 0.01, 2, 0.01], loop: true)
+    assert_equal [[0, 2], [Rational(1, 10), Rational(193, 100)]], [numbers.(paused.max_fps(10)), paused.max_fps(10).delays]
+    # An animation that ends shows its last frame until the end.
+    paused.loop = false
+    assert_equal [0, 3], numbers.(paused.max_fps(10))
+    [0, -1, Float::NAN, "2"].each { |rate| assert_raise(ArgumentError) { steady.max_fps(rate) } }
     assert_equal [1, 2, 3, 4], reds.(animation)
     assert_raise(ArgumentError) { animation.slice(4..8) }
     assert_raise(ArgumentError) { animation.slice(9..) }
@@ -874,6 +887,9 @@ class FlipbookTest < Test::Unit::TestCase
     Dir.mktmpdir do |directory|
       source, output = %w[source.gif output.gif].map { |name| File.join(directory, name) }
       clip.write(source)
+      assert_equal ["#{output}\n", "", 0], run_command(source, "--max-fps", "1", "--force", "-o", output)
+      assert_equal clip.max_fps(1).delays, Flipbook.read_animation(output).delays
+      File.delete(output)
       assert_equal ["#{output}\n", "", 0], run_command(source, "--boomerang", "-o", output)
       assert_equal 4, Flipbook.read(output).length
       File.delete(output)
