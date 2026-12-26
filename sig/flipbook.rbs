@@ -18,6 +18,7 @@ module Flipbook
     def slice: (Range[Integer?] range) -> Animation
     def reverse: () -> Animation
     def speed: (Numeric factor) -> Animation
+    def hold: (Numeric seconds) -> Animation
     def +: (Animation other) -> Animation
     def crop: (Integer x, Integer y, Integer width, Integer height) -> Animation
     def sheet: (?columns: Integer) -> Tessel::Image

@@ -10,8 +10,8 @@ USAGE = <<~TEXT
          flipbook SHEET --grid COLUMNSxROWS (--fps N | --delay SECONDS) -o OUTPUT [options]
          flipbook ANIMATION... [--fps N | --delay SECONDS] -o OUTPUT [options]
 
-  options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--crop WxH+X+Y]
-           [--width N] [--height N] [--sheet COLUMNS]
+  options: [--frames FIRST..LAST] [--speed FACTOR] [--reverse] [--hold SECONDS]
+           [--crop WxH+X+Y] [--width N] [--height N] [--sheet COLUMNS]
            [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
            [--dither none|ordered|floyd_steinberg] [--fuzz 0..255] [--jobs N] [--force]
            [--max-total-pixels N]
@@ -22,6 +22,7 @@ USAGE = <<~TEXT
   --grid 8x2 cuts one image into 8 columns and 2 rows of frames. --sheet 8 writes all frames into one
   still image with 8 columns.
   --fuzz keeps pixels that changed by at most that much per channel, which makes videos smaller.
+  --hold shows the last frame longer before the animation starts again.
   --jobs encodes that many frames at a time.
   --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
@@ -60,6 +61,7 @@ parser = OptionParser.new do |opts|
   opts.on("--frames RANGE", /\A(-?\d+)?\.\.(-?\d+)?\z/) { |_, first, last| edits[:frames] = first&.to_i..last&.to_i }
   opts.on("--speed FACTOR", Float) { |factor| edits[:speed] = factor }
   opts.on("--reverse") { edits[:reverse] = true }
+  opts.on("--hold SECONDS", Float) { |seconds| edits[:hold] = seconds }
   opts.on("--crop AREA", /\A(\d+)x(\d+)\+(\d+)\+(\d+)\z/) { |_, *area| edits[:crop] = area.map { |number| Integer(number, 10) } }
   opts.on("--width N", Integer) { |width| (edits[:size] ||= {})[:width] = width }
   opts.on("--height N", Integer) { |height| (edits[:size] ||= {})[:height] = height }
@@ -113,6 +115,7 @@ begin
   animation = animation.slice(edits[:frames]) if edits[:frames]
   animation = animation.speed(edits[:speed]) if edits[:speed]
   animation = animation.reverse if edits[:reverse]
+  animation = animation.hold(edits[:hold]) if edits[:hold]
   if edits[:crop]
     width, height, x, y = edits[:crop]
     animation = animation.crop(x, y, width, height)

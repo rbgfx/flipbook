@@ -34,6 +34,13 @@ module Flipbook
       self.class.new(frames: timed.map(&:first), delays: timed.map(&:last), loop: self.loop)
     end
 
+    # Shows the last frame longer, so that the end can be read before the animation starts again.
+    def hold(seconds)
+      raise ArgumentError, "hold must be a positive number of seconds" unless seconds.is_a?(Numeric) && seconds.real? && seconds.to_f.finite? && seconds.positive?
+
+      self.class.new(frames: frames.dup, delays: [*delays[...-1], Rational(delays.last.to_s) + Rational(seconds.to_s)], loop: self.loop)
+    end
+
     # Plays the other animation after this one, which decides the loop setting.
     def +(other)
       raise TypeError, "only an animation can follow an animation" unless other.is_a?(Animation)

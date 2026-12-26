@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Add `Animation#hold` and `--hold`, which show the last frame longer before the animation starts again.
+
 ## [0.8.0] - 2026-12-25
 
 - Turn a sprite sheet into an animation with `Flipbook.read_sheet`, and an animation into a sprite sheet with `Animation#sheet`. The command has `--grid 8x2` and `--sheet 8`.
