@@ -293,6 +293,21 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_keeps_the_colors_beside_transparent_pixels_in_images_of_any_size
+    (1..6).each do |width|
+      image = Tessel::Image.from_rgba(width, 1, Array.new(width) { |x| x == width / 2 ? [0, 0, 0, 0] : [x * 40, 200, 9, 255] }.flatten.pack("C*"))
+      io = StringIO.new("".b)
+      writer = Flipbook::GIF::Writer.new(io, width: width, height: 1)
+      2.times { writer.add(image, delay: 0.1) }
+      writer.close
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "small.gif")
+        File.binwrite(path, io.string)
+        assert_equal [image.bytes] * 2, Flipbook.read(path).map(&:bytes)
+      end
+    end
+  end
+
   def test_gif_reader_keeps_transparency_when_background_uses_another_color
     transparent = Tessel::Image.new(2, 1, fill: [255, 0, 0, 255])
     transparent[1, 0] = [0, 0, 0, 0]

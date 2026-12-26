@@ -141,20 +141,12 @@ module Flipbook
         left, top, width, height = pending[:rectangle]
         palette, opaque_palette, transparent_index = frame_palette(frame, pending[:transparent])
         indices, = Tessel::Quantize.quantize(frame, palette: opaque_palette, dither: @dither)
-        indices.each_byte.with_index { |index, offset| indices.setbyte(offset, index + 1) } if @palette_mode == :per_frame
-        see_through = false
-        if transparent_index
-          frame.bytes.unpack("N*").each_with_index do |pixel, index|
-            next unless pixel.nobits?(0xff)
-
-            indices.setbyte(index, transparent_index)
-            see_through = true
-          end
-        end
-        transparent_index = nil unless see_through || disposal == 2
+        indices = indices.tr("\x00-\xFE".b, "\x01-\xFF".b) if @palette_mode == :per_frame
+        marked = Diff.mark_transparent(indices, frame, transparent_index) if transparent_index
+        transparent_index = nil unless marked || disposal == 2
 
         write_control(pending[:delay], transparent_index, disposal:)
-        write_image(left, top, width, height, indices, palette)
+        write_image(left, top, width, height, marked || indices, palette)
       end
 
       def write_header
