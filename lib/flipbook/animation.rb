@@ -24,6 +24,11 @@ module Flipbook
       self.class.new(frames: frames.reverse, delays: delays.reverse, loop: self.loop)
     end
 
+    # Plays forwards and then backwards. The frames at both turns are shown once.
+    def boomerang
+      frames.length > 2 ? self + reverse.slice(1...-1) : slice(0..)
+    end
+
     # Browsers slow down frames shorter than 1/50 second, so a faster animation drops frames instead.
     def speed(factor)
       raise ArgumentError, "speed must be a positive number" unless factor.is_a?(Numeric) && factor.real? && factor.finite? && factor.positive?

@@ -851,12 +851,17 @@ class FlipbookTest < Test::Unit::TestCase
     joined = clip + clip.reverse
     assert_equal [6, clip.duration * 2, 2], [joined.frames.length, joined.duration, joined.loop]
     assert_equal clip.delays + clip.delays.reverse, joined.delays
+    assert_equal [clip.frames + clip.frames[1...-1].reverse, clip.delays + clip.delays[1...-1].reverse], clip.boomerang.to_a.first(2)
+    assert_equal clip.slice(0..1), clip.slice(0..1).boomerang
     assert_raise(ArgumentError) { clip + cropped }
     assert_raise(TypeError) { clip + 1 }
 
     Dir.mktmpdir do |directory|
       source, output = %w[source.gif output.gif].map { |name| File.join(directory, name) }
       clip.write(source)
+      assert_equal ["#{output}\n", "", 0], run_command(source, "--boomerang", "-o", output)
+      assert_equal 4, Flipbook.read(output).length
+      File.delete(output)
       assert_equal ["#{output}\n", "", 0], run_command(source, "--crop", "2x1+1+0", "--width", "4", "-o", output)
       result = Flipbook.read_animation(output)
       assert_equal [4, 2], [result.frames.first.width, result.frames.first.height]
