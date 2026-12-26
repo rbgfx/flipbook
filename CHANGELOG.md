@@ -9,6 +9,7 @@
 - Write GIF animations in 15 to 40% less time. The files stay the same.
 - Compare frames with `fuzz` in less than half the time.
 - Name the valid values when an option has an unknown one.
+- End without a list of running methods when Ctrl-C stops the command.
 
 ## [0.9.0] - 2026-12-26
 
