@@ -181,14 +181,14 @@ Flipbook.read_animation("animation.gif")
 
 ~~~ruby
 animation = Flipbook.read_animation("animation.gif")
-last = animation.frames.length - 1
+last = animation.length - 1
 animation.map.with_index do |frame, index|
   frame.fill_rect(0, frame.height - 4, frame.width * index / last, 4, "#38bdf8")
   frame
 end.write("progress.gif")
 ~~~
 
-`duration` returns the length in seconds.
+`duration` returns the length in seconds, and `length` the number of frames.
 
 ### Limits
 

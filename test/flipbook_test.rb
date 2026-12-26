@@ -876,6 +876,7 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal 3, clip.frames.first.width
     [[2, 0, 2, 1], [-1, 0, 1, 1], [0, 0, 0, 1], [0.5, 0, 1, 1]].each { |area| assert_raise(ArgumentError) { clip.crop(*area) } }
 
+    assert_equal [2, 4], [clip.slice(0..1).length, clip.boomerang.size]
     before = clip.frames.map(&:bytes)
     blue = clip.map { |frame| frame.tap { frame.fill_rect(0, 0, 1, 1, "#0000ff") } }
     assert_equal [[0, 0, 255, 255]] * 3 + [clip.delays, clip.loop], [*blue.frames.map { |frame| frame[0, 0] }, blue.delays, blue.loop]

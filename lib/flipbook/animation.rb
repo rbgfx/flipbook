@@ -7,6 +7,10 @@ module Flipbook
       Flipbook.write(path, frames, delay: delays, loop: self.loop, **options)
     end
 
+    # The number of frames. A Struct would count its members.
+    def length = frames.length
+    alias_method :size, :length
+
     def duration
       delays.sum
     end
