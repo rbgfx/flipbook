@@ -688,6 +688,24 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_photos_are_read_upright_and_at_a_part_of_their_size
+    omit "needs Tessel 0.5" unless defined?(Tessel::JPEG)
+
+    Dir.mktmpdir do |directory|
+      photo = Tessel::Image.new(403, 202, fill: "#3366cc").fill_rect(0, 0, 200, 202, "#cc6633")
+      exif = "Exif\0\0MM\0*".b + [8, 1, 0x112, 3, 1, 6, 0].pack("NnnnNnn")
+      upright, turned = %w[upright.jpg turned.jpg].map { |name| File.join(directory, name) }
+      File.binwrite(upright, Tessel::JPEG.encode(photo))
+      File.binwrite(turned, Tessel::JPEG.encode(photo.rotate(270)).sub("\xFF\xD8".b) { "\xFF\xD8\xFF\xE1".b + [exif.bytesize + 2].pack("n") + exif })
+
+      [[{}, [403, 202]], [{ width: 40 }, [40, 20]], [{ height: 10 }, [20, 10]], [{ width: 7, height: 30 }, [7, 30]]].each do |size, expected|
+        frames = Flipbook.read_images([upright, turned], fps: 4, **size).frames
+        assert_equal [expected] * 2, frames.map { |frame| [frame.width, frame.height] }
+        frames.each { |frame| assert_operator frame[0, 0][0], :>, frame[frame.width - 1, 0][0] + 100 }
+      end
+    end
+  end
+
   def test_command_edits_and_describes_animations
     Dir.mktmpdir do |directory|
       input = File.join(directory, "input.gif")

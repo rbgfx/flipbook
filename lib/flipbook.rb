@@ -81,21 +81,33 @@ module Flipbook
     raise ArgumentError, "at least one image is required" if paths.empty?
 
     delays = Timing.delays(paths.length, fps:, delay:, warn_short: false)
+    scaler = Scaler.new(width:, height:) if width || height
     first = nil
     images = paths.lazy.map do |path|
-      image = Tessel.read(path)
-      size = "#{image.width}x#{image.height}"
-      first ||= size
-      raise ArgumentError, "images must have the same size: #{path} is #{size}, but #{paths.first} is #{first}" unless size == first
+      image, size = read_still(path, scaler)
+      first ||= size.tap { scaler&.source = size }
+      raise ArgumentError, "images must have the same size: #{path} is #{size.join("x")}, but #{paths.first} is #{first.join("x")}" unless size == first
 
       image
     rescue Tessel::DecodeError, Tessel::UnsupportedError, Tessel::LimitError => e
       raise Error, "#{path}: #{e.message}"
     end
-    frames = width || height ? Scaler.new(width:, height:).scale_all(images) : images.to_a
+    frames = scaler ? scaler.scale_all(images) : images.to_a
 
     Animation.new(frames:, delays:, loop: true)
   end
+
+  # Returns the image and the size of its file, both upright, because phones store many photos sideways.
+  # A large JPEG file is read at a part of its size when the scaler makes it smaller anyway.
+  def read_still(path, scaler)
+    return Tessel.read(path).then { |image| [image, [image.width, image.height]] } unless Tessel::Image.method_defined?(:upright)
+
+    size = Tessel.size(path) if scaler && Tessel.respond_to?(:size)
+    image = size ? Tessel.read(path, min_size: scaler.min_size(size)) : Tessel.read(path)
+    size ||= [image.width, image.height]
+    [image.upright, image.orientation > 4 ? size.reverse : size]
+  end
+  private_class_method :read_still
 
   # Makes an animation from one image that holds the frames in a grid, from left to right and from top to bottom.
   def read_sheet(path, columns:, rows: 1, fps: nil, delay: nil)

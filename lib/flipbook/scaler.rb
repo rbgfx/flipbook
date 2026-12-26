@@ -8,14 +8,24 @@ module Flipbook
     def initialize(width: nil, height: nil)
       raise ArgumentError, "width or height is required" unless width || height
 
-      @width = width && Integer(width)
-      @height = height && Integer(height)
-      raise ArgumentError, "width and height must be positive" unless [@width, @height].compact.all?(&:positive?)
+      @sides = [width && Integer(width), height && Integer(height)]
+      raise ArgumentError, "width and height must be positive" unless @sides.compact.all?(&:positive?)
 
       @alphas = []
       @narrowed = {}
       @blocks = []
       @output = []
+    end
+
+    # A photo of this size, stored upright or on its side, can be read this small. It stays at least
+    # twice as large as its frame, so that averaging still smooths it.
+    def min_size(size)
+      [target(size), target(size.reverse).reverse].transpose.map { |sides| sides.max * 2 }
+    end
+
+    # Keeps the aspect ratio of the file when its image is read smaller.
+    def source=(size)
+      @width, @height = target(size)
     end
 
     # Frames without soft alpha, such as those of a GIF, keep hard edges.
@@ -51,10 +61,15 @@ module Flipbook
     def measure(image)
       @source_width = image.width
       @source_height = image.height
-      @width ||= [(@source_width * @height / @source_height.to_f).round, 1].max
-      @height ||= [(@source_height * @width / @source_width.to_f).round, 1].max
+      self.source = [@source_width, @source_height] unless @width
       @columns = spans(@source_width, @width)
       @rows = spans(@source_height, @height)
+    end
+
+    def target((source_width, source_height))
+      width, height = @sides
+      [width || [(source_width * height / source_height.to_f).round, 1].max,
+       height || [(source_height * width / source_width.to_f).round, 1].max]
     end
 
     # Runs after the last frame, because one frame with soft alpha keeps all of them soft.
