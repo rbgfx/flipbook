@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "etc"
 require "optparse"
 require "flipbook"
 
@@ -29,7 +30,7 @@ USAGE = <<~TEXT
   --boomerang plays the frames forwards and then backwards.
   --hold shows the last frame longer before the animation starts again.
   --max-fps drops frames but keeps the speed, which makes files smaller.
-  --jobs encodes that many frames at a time.
+  --jobs encodes that many frames at a time. The default is the number of processors, up to 8.
   --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
 TEXT
@@ -62,7 +63,7 @@ end
 
 edits = {}
 timing = {}
-options = {}
+options = { jobs: Etc.nprocessors.clamp(1, 8) }
 limits = {}
 output = nil
 grid = nil
