@@ -889,6 +889,21 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_command_takes_a_folder_in_the_order_of_its_numbers
+    Dir.mktmpdir do |folder|
+      { "f10.png" => [30, 0, 0, 255], "f9.png" => [20, 0, 0, 255], "f1.PNG" => [10, 0, 0, 255], ".hidden.png" => [0, 0, 0, 255] }.each do |name, color|
+        File.binwrite(File.join(folder, name), Tessel::PNG.encode(solid(color)))
+      end
+      File.write(File.join(folder, "notes.txt"), "text")
+      output = File.join(folder, "out.gif")
+
+      assert_equal ["#{output}\n", "", 0], run_command(folder, "--fps", "5", "-o", output)
+      assert_equal [10, 20, 30], Flipbook.read_animation(output).frames.map { |frame| frame[0, 0][0] }
+      empty = File.join(folder, "empty").tap { |path| Dir.mkdir(path) }
+      assert_equal ["", "flipbook: no images in #{empty}\n", 1], run_command(empty, "--fps", "5", "-o", output)
+    end
+  end
+
   def test_command_explains_files_that_it_cannot_use
     Dir.mktmpdir do |directory|
       missing, text, still = %w[missing.png text.gif still.png].map { |name| File.join(directory, name) }

@@ -198,7 +198,7 @@ Flipbook.read_animation("animation.gif", max_total_pixels: 1_000_000_000, width:
 The `flipbook` command turns images into an animation, makes the same edits, and converts between GIF and APNG:
 
 ~~~sh
-flipbook frames/*.png --fps 12 --width 160 -o frames.gif
+flipbook frames/ --fps 12 --width 160 -o frames.gif
 flipbook info animation.gif
 flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
