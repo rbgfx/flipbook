@@ -4,6 +4,9 @@
 require "optparse"
 require "flipbook"
 
+# Image processing here is Ruby code, which YJIT often runs in half the time. Ruby 3.3 can turn it on here.
+RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable)
+
 USAGE = <<~TEXT
   usage: flipbook info FILE
          flipbook IMAGE... (--fps N | --delay SECONDS) -o OUTPUT [options]

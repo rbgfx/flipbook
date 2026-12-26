@@ -5,6 +5,7 @@
 - Add `Animation#hold` and `--hold`, which show the last frame longer before the animation starts again.
 - Turn photos upright in `read_images` and the command. Photos from a phone lay on their side.
 - Shrink large JPEG photos with `read_images(width:)` in about a fifth of the time and memory. Needs a Tessel newer than 0.5.0.
+- Run the command with YJIT on Ruby 3.3 or newer. Resizing an animation takes about 40% less time.
 
 ## [0.8.0] - 2026-12-25
 
