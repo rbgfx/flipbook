@@ -23,15 +23,21 @@ module Flipbook
 
       left = current.width
       right = -1
+      # Few rows change more on one side than the rows before them, so most of them need no look at single pixels.
       rows.each do |y|
-        old_row = before.byteslice(y * row_size, row_size).unpack("N*")
-        new_row = after.byteslice(y * row_size, row_size).unpack("N*")
-        first = 0
-        first += 1 while first < left && old_row[first] == new_row[first]
-        left = first
-        last = current.width - 1
-        last -= 1 while last > right && old_row[last] == new_row[last]
-        right = last
+        start = y * row_size
+        if before.byteslice(start, left * 4) != after.byteslice(start, left * 4)
+          old_row, new_row = [before, after].map { |bytes| bytes.byteslice(start, left * 4).unpack("N*") }
+          left = old_row.each_index.find { |x| old_row[x] != new_row[x] }
+        end
+        start += (right + 1) * 4
+        rest = row_size - ((right + 1) * 4)
+        next if before.byteslice(start, rest) == after.byteslice(start, rest)
+
+        old_row, new_row = [before, after].map { |bytes| bytes.byteslice(start, rest).unpack("N*") }
+        last = old_row.length - 1
+        last -= 1 while old_row[last] == new_row[last]
+        right += last + 1
       end
       [left, rows.first, right - left + 1, rows.last - rows.first + 1]
     end
@@ -44,11 +50,26 @@ module Flipbook
 
     # Crops the current frame and makes the pixels that did not change transparent.
     def changes(previous, current, rectangle)
-      clear = "\0".b * (rectangle[2] * 4)
-      pixels = rows(crop(previous, rectangle)).zip(rows(crop(current, rectangle))).map do |old, new|
-        old == new ? clear : new.unpack("N*").zip(old.unpack("N*")).map! { |after, before| after == before ? 0 : after }.pack("N*")
-      end
-      Tessel::Image.from_rgba(rectangle[2], rectangle[3], pixels.join)
+      before, after = [previous, current].map { |image| to_integer(crop(image, rectangle).bytes) }
+      size = rectangle[2] * rectangle[3] * 4
+      pixels = ((1 << (size * 8)) - 1) / 0xffff_ffff
+      different = before ^ after
+      # The sum sets the highest bit of a pixel when any of its lower bits differs.
+      lower = pixels * 0x7fff_ffff
+      changed = ((((different & lower) + lower) | different) >> 31) & pixels
+      Tessel::Image.from_rgba(rectangle[2], rectangle[3], to_bytes(after & (changed * 0xffff_ffff), size))
+    end
+
+    # Replaces the index of each pixel without any alpha. Returns nil when there is none.
+    def mark_transparent(indices, image, index)
+      alphas = image.bytes.unpack("N*").pack("C*")
+      return unless alphas.include?("\0")
+
+      padding = "\0" * (-indices.bytesize % 4)
+      kept = to_integer(alphas.tr("\x01-\xFF".b, "\xFF".b) << padding)
+      size = indices.bytesize + padding.bytesize
+      cleared = ((1 << (size * 8)) - 1) ^ kept
+      to_bytes((to_integer(indices + padding) & kept) | (cleared & to_integer(index.chr.b * size)), size).byteslice(0, indices.bytesize)
     end
 
     # Keeps the previous color of each pixel whose channels all changed by at most fuzz.
@@ -77,7 +98,7 @@ module Flipbook
       Marshal.load("\x04\bl+\x04".b << [bytes.bytesize / 2].pack("V") << bytes.reverse)
     end
 
-    # The added bit keeps leading zeros.
+    # The added bit keeps leading zeros. Marshal stores integers of less than four bytes in another way.
     def to_bytes(integer, size)
       Marshal.dump(integer | (1 << (size * 8))).byteslice(-size - 2, size).reverse
     end
