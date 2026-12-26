@@ -169,9 +169,10 @@ Flipbook.read_animation("animation.gif")
 - `slice(range)` keeps the frames in a range, counted from 0.
 - `speed(factor)` divides the delays. Browsers slow down frames shorter than 1/50 second, so `speed` drops frames when an animation would become faster than that.
 - `reverse` plays the frames backwards.
+- `boomerang` plays them forwards and then backwards, so that a loop has no jump.
 - `crop(x, y, width, height)` keeps an area of every frame, with `x` and `y` counted from the top left corner.
 - `hold(seconds)` shows the last frame that much longer, so that the result of a recording can be read before it starts again.
-- `first + second` plays one animation after another. Both must have the same size. `clip + clip.reverse` plays forwards and backwards.
+- `first + second` plays one animation after another. Both must have the same size.
 - `resize(width:, height:)` averages the source pixels of each new pixel. Give one side to keep the aspect ratio. Whole-number enlargements keep pixel art sharp.
 - `write(path)` keeps the delays and the loop setting. It takes the other options of `Flipbook.write`, such as `colors:` and `loop:`.
 
@@ -202,6 +203,7 @@ flipbook frames/ --fps 12 --width 160 -o frames.gif
 flipbook info animation.gif
 flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
+flipbook animation.gif --boomerang -o swing.gif
 flipbook animation.gif --hold 2 -o readable.gif
 flipbook animation.gif --fps 12 -o slower.gif
 flipbook intro.gif main.apng -o joined.gif

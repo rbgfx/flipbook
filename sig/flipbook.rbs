@@ -17,6 +17,7 @@ module Flipbook
     def duration: () -> Rational
     def slice: (Range[Integer?] range) -> Animation
     def reverse: () -> Animation
+    def boomerang: () -> Animation
     def speed: (Numeric factor) -> Animation
     def hold: (Numeric seconds) -> Animation
     def +: (Animation other) -> Animation
