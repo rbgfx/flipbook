@@ -20,6 +20,7 @@ USAGE = <<~TEXT
            [--max-total-pixels N]
 
   Makes an animation from PNG, JPEG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
+A folder stands for its images, in the order of the numbers in their names.
   Several GIF or APNG files play one after another. --fps and --delay replace the delays of their frames.
   The output extension (.gif, .png, .apng) selects the format.
   --grid 8x2 cuts one image into 8 columns and 2 rows of frames. --sheet 8 writes all frames into one
@@ -47,6 +48,14 @@ end
 def animation?(path)
   bytes = File.binread(path)
   bytes.start_with?("GIF") || (bytes.start_with?(Tessel::SIGNATURE) && bytes[/acTL|IDAT/n] == "acTL")
+end
+
+# Numbers in the names count as numbers, so that frame10.png follows frame9.png.
+def images_in(folder)
+  names = Dir.children(folder).grep(/\A[^.].*\.(?:png|jpe?g|ppm|bmp)\z/i)
+  raise ArgumentError, "no images in #{folder}" if names.empty?
+
+  names.sort_by { |name| name.b.scan(/\d+|\D+/).map { |part| part.match?(/\A\d/) ? [0, part.to_i, part] : [1, 0, part] } }.map { |name| File.join(folder, name) }
 end
 
 edits = {}
@@ -97,6 +106,7 @@ begin
     exit
   end
   usage_error("an input file is required") if ARGV.empty?
+  ARGV.replace(ARGV.flat_map { |path| File.directory?(path) ? images_in(path) : path })
   stills = ARGV.reject { |path| animation?(path) }
   usage_error("--grid expects one image") if grid && (ARGV.length > 1 || stills.empty?)
   usage_error("images need --fps or --delay") if stills == ARGV && (ARGV.length > 1 || grid) && timing.empty?
