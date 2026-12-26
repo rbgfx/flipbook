@@ -15,7 +15,7 @@ module Flipbook
         @height = Integer(height)
         raise ArgumentError, "GIF dimensions must be between 1 and 65535" unless @width.between?(1, 65_535) && @height.between?(1, 65_535)
         raise ArgumentError, "colors must be between 2 and 256" unless colors.is_a?(Integer) && colors.between?(2, 256)
-        raise ArgumentError, "unknown dither: #{dither}" unless %i[none ordered floyd_steinberg].include?(dither)
+        raise ArgumentError, "unknown dither: #{dither}; use none, ordered, or floyd_steinberg" unless %i[none ordered floyd_steinberg].include?(dither)
         raise TypeError, "optimize must be true or false" unless [true, false].include?(optimize)
         start_queue(jobs)
 
