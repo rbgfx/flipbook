@@ -20,6 +20,16 @@ module Flipbook
       self.class.new(frames: kept, delays: delays[range], loop: self.loop)
     end
 
+    # Changes a copy of every frame. The block returns the new image, which may have another size.
+    def map
+      return to_enum(:map) { frames.length } unless block_given?
+
+      images = frames.map { |frame| yield frame.dup }
+      raise TypeError, "the block of map must return an image" unless images.all?(Tessel::Image)
+
+      self.class.new(frames: images, delays: delays.dup, loop: self.loop)
+    end
+
     def reverse
       self.class.new(frames: frames.reverse, delays: delays.reverse, loop: self.loop)
     end

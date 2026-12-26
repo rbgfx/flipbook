@@ -177,6 +177,17 @@ Flipbook.read_animation("animation.gif")
 - `resize(width:, height:)` averages the source pixels of each new pixel. Give one side to keep the aspect ratio. Whole-number enlargements keep pixel art sharp.
 - `write(path)` keeps the delays and the loop setting. It takes the other options of `Flipbook.write`, such as `colors:` and `loop:`.
 
+`map` changes every frame, for example to add a progress bar. The block gets a copy of the frame and returns the new image:
+
+~~~ruby
+animation = Flipbook.read_animation("animation.gif")
+last = animation.frames.length - 1
+animation.map.with_index do |frame, index|
+  frame.fill_rect(0, frame.height - 4, frame.width * index / last, 4, "#38bdf8")
+  frame
+end.write("progress.gif")
+~~~
+
 `duration` returns the length in seconds.
 
 ### Limits

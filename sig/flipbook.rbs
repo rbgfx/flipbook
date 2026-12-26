@@ -16,6 +16,8 @@ module Flipbook
     def write: (String path, ?loop: bool | Integer, ?colors: Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]], ?dither: Symbol, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) -> String
     def duration: () -> Rational
     def slice: (Range[Integer?] range) -> Animation
+    def map: () { (Tessel::Image frame) -> Tessel::Image } -> Animation
+           | () -> Enumerator[Tessel::Image, Animation]
     def reverse: () -> Animation
     def boomerang: () -> Animation
     def speed: (Numeric factor) -> Animation

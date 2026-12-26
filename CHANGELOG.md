@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Change every frame with `Animation#map`, for example to write on a recording. `map` went through the list of frames, the delays, and the loop setting.
+
 ## [0.10.0] - 2026-12-26
 
 - Take a folder of images, as in `flipbook frames/ --fps 12 -o frames.gif`. The frames follow the numbers in their names, so `frame10.png` comes after `frame9.png`.
