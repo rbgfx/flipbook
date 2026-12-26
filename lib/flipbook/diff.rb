@@ -56,7 +56,7 @@ module Flipbook
     # Both images become integers with a 16-bit lane per channel, so a few operations compare every pixel.
     def settle(previous, current, fuzz)
       size = current.bytes.bytesize
-      before, after = [previous, current].map { |image| image.bytes.unpack1("H*").to_i(16) }
+      before, after = [previous, current].map { |image| to_integer(image.bytes) }
       pixels = ((1 << (size * 8)) - 1) / 0xffff_ffff
       channel = pixels * 0x00ff_00ff
       # In a lane, 0x400 stays set when a channel exceeds the other one by its limit. Alpha has to be equal.
@@ -68,7 +68,18 @@ module Flipbook
       end.reduce(:|)
       changed = ((changed >> 10) | (changed >> 26)) & pixels
       bytes = before ^ ((before ^ after) & (changed * 0xffff_ffff))
-      Tessel::Image.from_rgba(current.width, current.height, [bytes.to_s(16).rjust(size * 2, "0")].pack("H*"), metadata: current.metadata)
+      Tessel::Image.from_rgba(current.width, current.height, to_bytes(bytes, size), metadata: current.metadata)
+    end
+
+    # Marshal stores an Integer as 16-bit parts from the lowest one, which is faster than hexadecimal digits.
+    # The type "l" and the count of parts before the bytes let it load nothing but an Integer.
+    def to_integer(bytes)
+      Marshal.load("\x04\bl+\x04".b << [bytes.bytesize / 2].pack("V") << bytes.reverse)
+    end
+
+    # The added bit keeps leading zeros.
+    def to_bytes(integer, size)
+      Marshal.dump(integer | (1 << (size * 8))).byteslice(-size - 2, size).reverse
     end
 
     def fuzz_value(value)

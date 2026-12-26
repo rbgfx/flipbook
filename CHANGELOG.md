@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Take a folder of images, as in `flipbook frames/ --fps 12 -o frames.gif`. The frames follow the numbers in their names, so `frame10.png` comes after `frame9.png`.
+- Compare frames with `fuzz` in less than half the time.
 
 ## [0.9.0] - 2026-12-26
 
