@@ -582,6 +582,8 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [[2, 3], [Rational(1, 5), Rational(3, 10)], 3], [reds.(animation.slice(1..2)), animation.slice(1..2).delays, animation.slice(1..2).loop]
     assert_equal [3, 4], reds.(animation.slice(-2..))
     assert_equal [[4, 3, 2, 1], [4, 3, 2, 1]], [reds.(animation.reverse), animation.reverse.delays.map { |delay| delay * 10 }]
+    assert_equal [[1, 2, 3, 4], [1, 2, 3, 19], 3], [reds.(animation.hold(1.5)), animation.hold(1.5).delays.map { |delay| delay * 10 }, animation.hold(1.5).loop]
+    [0, -1, Float::NAN, "2"].each { |seconds| assert_raise(ArgumentError) { animation.hold(seconds) } }
     assert_equal [1, 2, 3, 4], reds.(animation)
     assert_raise(ArgumentError) { animation.slice(4..8) }
     assert_raise(ArgumentError) { animation.slice(9..) }
@@ -693,10 +695,10 @@ class FlipbookTest < Test::Unit::TestCase
       frames = Array.new(5) { |index| Tessel::Image.new(4, 2, fill: [index * 20, 0, 0, 255]) }
       Flipbook.write(input, frames, delay: 0.2)
 
-      assert_equal ["#{output}\n", "", 0], run_command(input, "--frames", "1..", "--speed", "2", "--reverse", "--width", "2", "--loop", "2", "-o", output)
+      assert_equal ["#{output}\n", "", 0], run_command(input, "--frames", "1..", "--speed", "2", "--reverse", "--hold", "0.5", "--width", "2", "--loop", "2", "-o", output)
       edited = Flipbook.read_animation(output)
       assert_equal [80, 60, 40, 20], edited.frames.map { |frame| frame[0, 0][0] }
-      assert_equal [[2, 1], [Rational(1, 10)] * 4, 2], [[edited.frames[0].width, edited.frames[0].height], edited.delays, edited.loop]
+      assert_equal [[2, 1], [Rational(1, 10)] * 3 + [Rational(3, 5)], 2], [[edited.frames[0].width, edited.frames[0].height], edited.delays, edited.loop]
       assert_equal ["size: 4x2\nframes: 5\nduration: 1.0 s\nloop: forever\n", "", 0], run_command("info", input)
 
       _, message, status = run_command(input, "-o", output)
