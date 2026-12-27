@@ -12,7 +12,7 @@ RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enabl
 trap("INT") { exit 130 }
 
 USAGE = <<~TEXT
-  usage: flipbook info FILE
+  usage: flipbook info FILE...
          flipbook IMAGE... (--fps N | --delay SECONDS) -o OUTPUT [options]
          flipbook SHEET --grid COLUMNSxROWS (--fps N | --delay SECONDS) -o OUTPUT [options]
          flipbook ANIMATION... [--fps N | --delay SECONDS] -o OUTPUT [options]
@@ -46,11 +46,12 @@ def usage_error(message)
   exit 2
 end
 
-def info(path, limits)
+def info(path, limits, indent)
   animation = Flipbook.read_animation(path, **limits)
   frame = animation.frames.first
   loops = { true => "forever", false => "no" }.fetch(animation.loop, animation.loop)
-  puts "size: #{frame.width}x#{frame.height}", "frames: #{animation.frames.length}", "duration: #{animation.duration.to_f.round(3)} s", "loop: #{loops}"
+  lines = ["size: #{frame.width}x#{frame.height}", "frames: #{animation.frames.length}", "duration: #{animation.duration.to_f.round(3)} s", "loop: #{loops}"]
+  puts(lines.map { |line| "#{indent}#{line}" })
 end
 
 # An APNG file has its animation control chunk before the image data.
@@ -115,8 +116,12 @@ end
 begin
   parser.parse!(ARGV)
   if ARGV.first == "info"
-    usage_error("info expects one file") unless ARGV.length == 2
-    info(ARGV.last, limits)
+    paths = ARGV.drop(1)
+    usage_error("info expects a file") if paths.empty?
+    paths.each do |path|
+      puts path if paths.length > 1
+      info(path, limits, paths.length > 1 ? "  " : "")
+    end
     exit
   end
   usage_error("an input file is required") if ARGV.empty?

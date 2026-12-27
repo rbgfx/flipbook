@@ -782,6 +782,7 @@ class FlipbookTest < Test::Unit::TestCase
       assert_equal [80, 60, 40, 20], edited.frames.map { |frame| frame[0, 0][0] }
       assert_equal [[2, 1], [Rational(1, 10)] * 3 + [Rational(3, 5)], 2], [[edited.frames[0].width, edited.frames[0].height], edited.delays, edited.loop]
       assert_equal ["size: 4x2\nframes: 5\nduration: 1.0 s\nloop: forever\n", "", 0], run_command("info", input)
+      assert_equal ["#{input}\n  size: 4x2\n  frames: 5\n  duration: 1.0 s\n  loop: forever\n" * 2, "", 0], run_command("info", input, input)
 
       _, message, status = run_command(input, "-o", output)
       assert_equal [true, 1], [message.include?("--force"), status]

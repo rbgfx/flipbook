@@ -221,6 +221,7 @@ The `flipbook` command turns images into an animation, makes the same edits, and
 ~~~sh
 flipbook frames/ --fps 12 --width 160 -o frames.gif
 flipbook info animation.gif
+flipbook info *.gif
 flipbook animation.gif --frames 10..40 --speed 1.5 --width 160 -o short.gif
 flipbook animation.gif --reverse --no-loop -o reversed.apng
 flipbook animation.gif --max-fps 10 -o small.gif
