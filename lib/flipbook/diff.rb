@@ -42,8 +42,13 @@ module Flipbook
       [left, rows.first, right - left + 1, rows.last - rows.first + 1]
     end
 
-    # Most frames repeat rows, and a row without a zero byte has no transparent pixel.
+    # Most frames are opaque, which one comparison of all alphas shows. Most others repeat rows, and a row
+    # without a zero byte has no transparent pixel.
     def transparent?(image)
+      size = image.bytes.bytesize
+      opaque = ((1 << (size * 8)) - 1) / 0xffff_ffff * 0xff
+      return false if to_integer(image.bytes) & opaque == opaque
+
       alphas = "x3C" * image.width
       rows(image).uniq.any? { |row| row.include?("\0") && row.unpack(alphas).include?(0) }
     end

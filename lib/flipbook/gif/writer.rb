@@ -65,6 +65,7 @@ module Flipbook
           @warned_short_delay = true
         end
         image = Diff.settle(@previous_image, image, @fuzz) if @fuzz.positive? && @previous_image
+        image = image.dup
         transparent_pixels = Diff.transparent?(image)
         if @pending_frame
           disposal = (@pending_frame[:transparent] || transparent_pixels) ? 2 : 1
@@ -73,17 +74,18 @@ module Flipbook
         end
         if @optimize && @previous_image && !transparent_pixels && !@canvas_cleared
           rectangle = Diff.bounds(@previous_image, image) || [0, 0, 1, 1]
-          keeps_pixels = @palette_mode == :per_frame || @global_transparent_index
-          frame = keeps_pixels ? Diff.changes(@previous_image, image, rectangle) : Diff.crop(image, rectangle)
+          part = @palette_mode == :per_frame || @global_transparent_index ? [:changes, @previous_image, image, rectangle] : [:crop, image, rectangle]
         else
           rectangle = [0, 0, @width, @height]
-          frame = image.dup
+          part = [:crop, image, rectangle]
         end
-        @pending_frame = { frame:, delay: frame_delay, rectangle:, transparent: transparent_pixels }
+        # A large frame gets a process of its own, which can do this too. A small one must not keep its whole image.
+        part = Diff.public_send(*part) if rectangle[2] * rectangle[3] < BATCH_PIXELS
+        @pending_frame = { part:, delay: frame_delay, rectangle:, transparent: transparent_pixels }
         @elapsed = elapsed
         @rounded_delay = target_delay
         @frame_count += 1
-        @previous_image = image.dup
+        @previous_image = image
         self
       end
 
@@ -137,7 +139,7 @@ module Flipbook
       end
 
       def write_frame(pending, disposal)
-        frame = pending[:frame]
+        frame = pending[:part].is_a?(Array) ? Diff.public_send(*pending[:part]) : pending[:part]
         left, top, width, height = pending[:rectangle]
         palette, opaque_palette, transparent_index = frame_palette(frame, pending[:transparent])
         indices, = Tessel::Quantize.quantize(frame, palette: opaque_palette, dither: @dither)
