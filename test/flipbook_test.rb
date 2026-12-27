@@ -1080,6 +1080,11 @@ class FlipbookTest < Test::Unit::TestCase
 
       assert_equal ["", "flipbook: No such file or directory - #{missing}\n", 1], run_command("info", missing)
       assert_equal ["", "flipbook: #{text}: not a GIF or APNG file\n", 1], run_command("info", text)
+      broken = File.join(directory, "broken.gif")
+      File.binwrite(broken, "GIF89a")
+      [["info", broken], [broken, "-o", File.join(directory, "new.gif")]].each do |arguments|
+        assert_equal ["", "flipbook: #{broken}: truncated GIF data\n", 1], run_command(*arguments)
+      end
       assert_equal ["", "flipbook: output directory not found: #{missing}\n", 1], run_command(still, "--fps", "2", "-o", File.join(missing, "a.gif"))
     end
   end

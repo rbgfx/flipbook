@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Name the broken file in the errors of the `flipbook` command.
 - Write large GIF files in less time and with less memory. Opaque frames are recognized faster, and `jobs:` covers more of the work.
 - Write animations with small changes, such as screen recordings, faster with `jobs:`. Each frame had its own process, which took longer than to encode the frame. The command uses `jobs:` by default.
 - Resize animations in which little moves, such as screen recordings, in about a fifth of the time, with the same pixels.

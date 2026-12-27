@@ -49,8 +49,15 @@ end
 # These frames take 2 GB of memory. The library allows less, because it also reads files of strangers.
 MAX_TOTAL_PIXELS = 500_000_000
 
+# Tells which of the files cannot be read.
+def reading(path)
+  yield
+rescue Flipbook::Error => e
+  raise e.message.start_with?(path) ? e : Flipbook::Error.new("#{path}: #{e.message}")
+end
+
 def info(path, limits, indent)
-  facts = Flipbook.info(path, **limits)
+  facts = reading(path) { Flipbook.info(path, **limits) }
   loops = { true => "forever", false => "no" }.fetch(facts[:loop], facts[:loop])
   lines = ["size: #{facts[:width]}x#{facts[:height]}", "frames: #{facts[:frames]}", "duration: #{facts[:duration].to_f.round(3)} s", "loop: #{loops}"]
   puts(lines.map { |line| "#{indent}#{line}" })
@@ -144,7 +151,7 @@ begin
   elsif stills.any? && timing.any?
     animation = Flipbook.read_images(ARGV, **timing, **size, pad:)
   else
-    animation = ARGV.map { |path| Flipbook.read_animation(path, max_total_pixels: MAX_TOTAL_PIXELS, **limits, **size) }.inject(:+)
+    animation = ARGV.map { |path| reading(path) { Flipbook.read_animation(path, max_total_pixels: MAX_TOTAL_PIXELS, **limits, **size) } }.inject(:+)
     animation.delays = Flipbook::Timing.delays(animation.frames.length, **timing, warn_short: false) if timing.any?
   end
   animation = animation.slice(edits[:frames]) if edits[:frames]
