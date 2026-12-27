@@ -588,6 +588,34 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_fading_turns_each_frame_into_the_next_one
+    frames = [[0, 100, 200, 255], [40, 60, 210, 255]].map { |color| Tessel::Image.new(3, 2, fill: color) }
+    animation = Flipbook::Animation.new(frames:, delays: [2, 1], loop: true)
+    faded = animation.fade(0.3, fps: 10)
+
+    assert_equal [[0, 100, 200], [10, 90, 203], [20, 80, 205], [30, 70, 208], [40, 60, 210], [30, 70, 208], [20, 80, 205], [10, 90, 203]], faded.frames.map { |frame| frame[2, 1].first(3) }
+    assert_equal [2, *[Rational(1, 10)] * 3, 1, *[Rational(1, 10)] * 3], faded.delays
+    assert_equal [2, true], [animation.length, faded.loop]
+    animation.loop = false
+    assert_equal [5, 3], [animation.fade(0.3, fps: 10).length, animation.fade(0.001).length]
+    assert_equal 1, animation.slice(0..0).fade(1).length
+
+    # The hidden color of a transparent pixel does not show.
+    clear = Tessel::Image.new(3, 2, fill: [255, 255, 255, 0])
+    middle = Flipbook::Animation.new(frames: [frames[0], clear], delays: [1, 1], loop: false).fade(0.1, fps: 10).frames[1]
+    assert_equal [0, 100, 200, 128], middle[0, 0]
+  end
+
+  def test_fading_large_images_differs_from_a_loop_by_rounding_only
+    random = Random.new(2)
+    images = Array.new(2) { Tessel::Image.from_rgba(33, 21, Array.new(33 * 21) { random.bytes(3) + "\xFF".b }.join) }
+    [0, 0.25, 0.7, 1].each do |amount|
+      mixed = Flipbook::Mixer.between(*images, amount).bytes.unpack("C*")
+      exact = images[0].bytes.unpack("C*").zip(images[1].bytes.unpack("C*")).map { |one, other| one + ((other - one) * amount) }
+      assert_operator mixed.zip(exact).map { |value, right| (value - right).abs }.max, :<=, 1
+    end
+  end
+
   def test_animations_are_cut_reversed_and_written_with_their_timing
     colors = %w[#100000 #200000 #300000 #400000]
     animation = Flipbook::Animation.new(frames: colors.map { |color| Tessel::Image.new(2, 1, fill: color) }, delays: [1, 2, 3, 4].map { |tenths| Rational(tenths, 10) }, loop: 3)
@@ -599,6 +627,8 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [[4, 3, 2, 1], [4, 3, 2, 1]], [reds.(animation.reverse), animation.reverse.delays.map { |delay| delay * 10 }]
     assert_equal [[1, 2, 3, 4], [1, 2, 3, 19], 3], [reds.(animation.hold(1.5)), animation.hold(1.5).delays.map { |delay| delay * 10 }, animation.hold(1.5).loop]
     [0, -1, Float::NAN, "2"].each { |seconds| assert_raise(ArgumentError) { animation.hold(seconds) } }
+    [0, -1, Float::NAN, "2"].each { |seconds| assert_raise(ArgumentError) { animation.fade(seconds) } }
+    assert_raise(ArgumentError) { animation.fade(1, fps: 0) }
 
     steady = Flipbook::Animation.new(frames: Array.new(30) { |red| Tessel::Image.new(1, 1, fill: [red, 0, 0, 255]) }, delays: [Rational(1, 30)] * 30, loop: true)
     numbers = ->(result) { result.frames.map { |frame| frame[0, 0][0] } }
@@ -741,6 +771,10 @@ class FlipbookTest < Test::Unit::TestCase
       frames = Array.new(5) { |index| Tessel::Image.new(4, 2, fill: [index * 20, 0, 0, 255]) }
       Flipbook.write(input, frames, delay: 0.2)
 
+      assert_equal ["#{output}\n", "", 0], run_command(input, "--fade", "0.2", "--no-loop", "-o", output, "--force")
+      frames = Flipbook.read(input).length
+      assert_equal frames + ((frames - 1) * 4), Flipbook.read(output).length
+      File.delete(output)
       assert_equal ["#{output}\n", "", 0], run_command(input, "--frames", "1..", "--speed", "2", "--reverse", "--hold", "0.5", "--width", "2", "--loop", "2", "-o", output)
       edited = Flipbook.read_animation(output)
       assert_equal [80, 60, 40, 20], edited.frames.map { |frame| frame[0, 0][0] }

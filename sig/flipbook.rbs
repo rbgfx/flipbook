@@ -22,6 +22,7 @@ module Flipbook
            | () -> Enumerator[Tessel::Image, Animation]
     def reverse: () -> Animation
     def boomerang: () -> Animation
+    def fade: (Numeric seconds, ?fps: Numeric) -> Animation
     def speed: (Numeric factor) -> Animation
     def max_fps: (Numeric rate) -> Animation
     def hold: (Numeric seconds) -> Animation

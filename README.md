@@ -180,6 +180,7 @@ Flipbook.read_animation("animation.gif")
 - `boomerang` plays them forwards and then backwards, so that a loop has no jump.
 - `crop(x, y, width, height)` keeps an area of every frame, with `x` and `y` counted from the top left corner.
 - `hold(seconds)` shows the last frame that much longer, so that the result of a recording can be read before it starts again.
+- `fade(seconds)` lets every frame turn into the next one within that time, for a slide show. The last one turns into the first one, unless the animation plays only once. `fps:` sets how many images each second of a fade has, 20 by default.
 - `first + second` plays one animation after another. Both must have the same size.
 - `resize(width:, height:)` averages the source pixels of each new pixel. Give one side to keep the aspect ratio. Whole-number enlargements keep pixel art sharp.
 - `write(path)` keeps the delays and the loop setting. It takes the other options of `Flipbook.write`, such as `colors:` and `loop:`.
@@ -225,13 +226,14 @@ flipbook animation.gif --reverse --no-loop -o reversed.apng
 flipbook animation.gif --max-fps 10 -o small.gif
 flipbook animation.gif --boomerang -o swing.gif
 flipbook animation.gif --hold 2 -o readable.gif
+flipbook photos --delay 2 --fade 0.5 --width 640 -o slides.gif
 flipbook animation.gif --fps 12 -o slower.gif
 flipbook intro.gif main.apng -o joined.gif
 flipbook walk.png --grid 8x2 --fps 12 -o walk.gif
 flipbook walk.gif --sheet 4 -o sheet.png
 ~~~
 
-Images need `--fps` or `--delay` in seconds and become frames in the order given. For GIF and APNG files, these options replace the delay of every frame. Several of them play one after another, and must have the same size. The edits run in the order frames, speed, reverse, boomerang, hold, max-fps, crop, size. `--crop 320x240+10+20` keeps an area of 320×240 pixels that begins 10 pixels from the left and 20 from the top. `--pad "#000000"` puts images of different sizes into frames of one size. `--frames 10..` runs to the end, `--frames 10` keeps one frame, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 1` encodes the frames in one process. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. For GIF and APNG files, these options replace the delay of every frame. Several of them play one after another, and must have the same size. The edits run in the order frames, speed, reverse, boomerang, hold, max-fps, crop, size, fade. `--crop 320x240+10+20` keeps an area of 320×240 pixels that begins 10 pixels from the left and 20 from the top. `--pad "#000000"` puts images of different sizes into frames of one size. `--frames 10..` runs to the end, `--frames 10` keeps one frame, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 1` encodes the frames in one process. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

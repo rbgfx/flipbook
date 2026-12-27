@@ -14,6 +14,7 @@ require_relative "flipbook/apng/reader"
 require_relative "flipbook/apng/writer"
 require_relative "flipbook/diff"
 require_relative "flipbook/scaler"
+require_relative "flipbook/mixer"
 require_relative "flipbook/animation"
 
 module Flipbook

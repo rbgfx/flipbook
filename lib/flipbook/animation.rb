@@ -79,6 +79,22 @@ module Flipbook
       self.class.new(frames: frames.dup, delays: [*delays[...-1], Rational(delays.last.to_s) + Rational(seconds.to_s)], loop: self.loop)
     end
 
+    # Lets each frame turn into the next one within some seconds, which the animation then takes longer. The last frame
+    # turns into the first one, unless the animation plays only once.
+    def fade(seconds, fps: 20)
+      raise ArgumentError, "fade must be a positive number of seconds" unless seconds.is_a?(Numeric) && seconds.real? && seconds.to_f.finite? && seconds.positive?
+      raise ArgumentError, "the frame rate must be a positive number" unless fps.is_a?(Numeric) && fps.real? && fps.to_f.finite? && fps.positive?
+
+      seconds = Rational(seconds.to_s)
+      steps = [(seconds * Rational(fps.to_s)).round, 1].max
+      following = self.loop ? frames.rotate(1) : frames[1..]
+      parts = frames.zip(delays, following).map do |frame, delay, other|
+        between = other && !other.equal?(frame) ? Array.new(steps) { |step| Mixer.between(frame, other, Rational(step + 1, steps + 1)) } : []
+        [[frame, *between], [delay, *([seconds / steps] * between.length)]]
+      end
+      self.class.new(frames: parts.flat_map(&:first), delays: parts.flat_map(&:last), loop: self.loop)
+    end
+
     # Plays the other animation after this one, which decides the loop setting.
     def +(other)
       raise TypeError, "only an animation can follow an animation" unless other.is_a?(Animation)

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Let images turn into each other, for a slide show, with `Animation#fade` or `--fade 0.5` in the command.
 - Make an animation from images of different sizes with a color as `pad:` in `read_images`, or `--pad "#000000"` in the command. Each image stands in the middle of a frame, and larger ones are made smaller to fit.
 - Keep one frame with `--frames 10` in the command, for example to save it as a still image.
 - Change every frame with `Animation#map`, for example to write on a recording. `map` went through the list of frames, the delays, and the loop setting.
