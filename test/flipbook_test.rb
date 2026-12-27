@@ -781,10 +781,41 @@ class FlipbookTest < Test::Unit::TestCase
       small = File.join(directory, "small.png")
       Tessel::Image.new(1, 1).write(small)
       error = assert_raise(ArgumentError) { Flipbook.read_images([paths.first, small], fps: 4) }
-      assert_equal "images must have the same size: #{small} is 1x1, but #{paths.first} is 4x2", error.message
+      assert_equal "images must have the same size unless they are padded: #{small} is 1x1, but #{paths.first} is 4x2", error.message
       error = assert_raise(Flipbook::Error) { Flipbook.read_images([__FILE__], fps: 4) }
       assert_equal "#{__FILE__}: unknown image format", error.message
       assert_raise(ArgumentError) { Flipbook.read_images([], fps: 4) }
+    end
+  end
+
+  test "padding puts images of different sizes in frames of one size" do
+    Dir.mktmpdir do |directory|
+      sizes = { "wide" => [8, 4], "high" => [4, 8], "large" => [16, 8], "small" => [2, 2] }
+      paths = sizes.map do |name, (width, height)|
+        File.join(directory, "#{name}.png").tap { |path| Tessel::Image.new(width, height, fill: "#ff0000").write(path) }
+      end
+      # The place and the size of the red area in each frame.
+      areas = lambda do |frames|
+        frames.map do |frame|
+          red = (0...frame.height).to_a.product((0...frame.width).to_a).select { |y, x| frame[x, y] == [255, 0, 0, 255] }
+          columns, rows = red.map(&:last).minmax, red.map(&:first).minmax
+          [columns[0], rows[0], columns[1] - columns[0] + 1, rows[1] - rows[0] + 1]
+        end
+      end
+
+      frames = Flipbook.read_images(paths, fps: 4, pad: "#0000ff").frames
+      assert_equal [[8, 4]], frames.map { |frame| [frame.width, frame.height] }.uniq
+      assert_equal [[0, 0, 8, 4], [3, 0, 2, 4], [0, 0, 8, 4], [3, 1, 2, 2]], areas.call(frames)
+      assert_equal [0, 0, 255, 255], frames[1][0, 0]
+
+      square = Flipbook.read_images(paths, fps: 4, width: 8, height: 8, pad: "#00000000").frames
+      assert_equal [[0, 2, 8, 4], [2, 0, 4, 8], [0, 2, 8, 4], [3, 3, 2, 2]], areas.call(square)
+      assert_equal [[0, 0, 4, 2], [1, 0, 1, 2]], areas.call(Flipbook.read_images(paths.first(2), fps: 4, width: 4, pad: "#0000ff").frames)
+
+      output = File.join(directory, "slides.png")
+      assert_equal ["#{output}\n", "", 0], run_command(*paths, "--fps", "4", "--pad", "#0000ff", "--frames", "1", "-o", output)
+      assert_equal [frames[1].bytes], Flipbook.read(output).map(&:bytes)
+      assert_equal 2, run_command(output, "--pad", "#000000", "-o", "x.gif").last
     end
   end
 

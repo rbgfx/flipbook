@@ -4,13 +4,15 @@ module Flipbook
   # Scales frames by averaging the area that each new pixel covers.
   # Rows that repeat within a frame or in the next one are scaled once.
   class Scaler
-    # Keeps the aspect ratio when only one side is given.
-    def initialize(width: nil, height: nil)
+    # Keeps the aspect ratio when only one side is given. With `fit`, it also keeps the aspect ratio
+    # inside both sides, and never enlarges.
+    def initialize(width: nil, height: nil, fit: false)
       raise ArgumentError, "width or height is required" unless width || height
 
       @sides = [width && Integer(width), height && Integer(height)]
       raise ArgumentError, "width and height must be positive" unless @sides.compact.all?(&:positive?)
 
+      @fit = fit
       @alphas = []
       @narrowed = {}
       @blocks = []
@@ -27,6 +29,8 @@ module Flipbook
     def source=(size)
       @width, @height = target(size)
     end
+
+    def fits?(image) = [image.width, image.height] == [@width, @height]
 
     # Frames without soft alpha, such as those of a GIF, keep hard edges.
     def scale_all(frames)
@@ -68,6 +72,10 @@ module Flipbook
 
     def target((source_width, source_height))
       width, height = @sides
+      if @fit
+        scale = [width.fdiv(source_width), height.fdiv(source_height), 1].min
+        return [source_width, source_height].map { |side| [(side * scale).round, 1].max }
+      end
       [width || [(source_width * height / source_height.to_f).round, 1].max,
        height || [(source_height * width / source_width.to_f).round, 1].max]
     end

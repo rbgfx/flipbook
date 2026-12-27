@@ -52,6 +52,13 @@ paths = Dir["frames/*.png"].sort
 Flipbook.read_images(paths, fps: 12, width: 160).write("frames.gif")
 ~~~
 
+Photos often have different sizes. With a color as `pad:`, each one stands in the middle of a frame that is as large as the first image, or as `width:` and `height:`. Larger images are made smaller to fit:
+
+~~~ruby
+photos = Dir["photos/*.jpg"].sort
+Flipbook.read_images(photos, delay: 2, width: 640, height: 480, pad: "#000000").write("slides.gif")
+~~~
+
 A sprite sheet holds the frames in one image. Name its columns and rows, from left to right and from top to bottom:
 
 ~~~ruby
@@ -224,7 +231,7 @@ flipbook walk.png --grid 8x2 --fps 12 -o walk.gif
 flipbook walk.gif --sheet 4 -o sheet.png
 ~~~
 
-Images need `--fps` or `--delay` in seconds and become frames in the order given. For GIF and APNG files, these options replace the delay of every frame. Several of them play one after another, and must have the same size. The edits run in the order frames, speed, reverse, boomerang, hold, max-fps, crop, size. `--crop 320x240+10+20` keeps an area of 320×240 pixels that begins 10 pixels from the left and 20 from the top. `--frames 10..` runs to the end, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 1` encodes the frames in one process. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
+Images need `--fps` or `--delay` in seconds and become frames in the order given. For GIF and APNG files, these options replace the delay of every frame. Several of them play one after another, and must have the same size. The edits run in the order frames, speed, reverse, boomerang, hold, max-fps, crop, size. `--crop 320x240+10+20` keeps an area of 320×240 pixels that begins 10 pixels from the left and 20 from the top. `--pad "#000000"` puts images of different sizes into frames of one size. `--frames 10..` runs to the end, `--frames 10` keeps one frame, and `--frames=-5..` keeps the last five frames. `--fuzz 8` shrinks animations made from videos. `--jobs 1` encodes the frames in one process. `--max-total-pixels 1000000000` reads long recordings. An existing output file is replaced only with `--force`. `flipbook --help` lists every option.
 
 ## Examples
 

@@ -76,26 +76,45 @@ module Flipbook
   private_class_method :open_reader
 
   # Makes an animation from still images, one frame per file. It resizes them like read_animation.
-  def read_images(paths, fps: nil, delay: nil, width: nil, height: nil)
+  # With the color `pad`, images of different sizes stand in the middle of frames of one size.
+  def read_images(paths, fps: nil, delay: nil, width: nil, height: nil, pad: nil)
     raise TypeError, "paths must be an array" unless paths.is_a?(Array)
     raise ArgumentError, "at least one image is required" if paths.empty?
 
     delays = Timing.delays(paths.length, fps:, delay:, warn_short: false)
+    return Animation.new(frames: read_padded(paths, width, height, pad), delays:, loop: true) if pad
+
     scaler = Scaler.new(width:, height:) if width || height
     first = nil
     images = paths.lazy.map do |path|
       image, size = read_still(path, scaler)
       first ||= size.tap { scaler&.source = size }
-      raise ArgumentError, "images must have the same size: #{path} is #{size.join("x")}, but #{paths.first} is #{first.join("x")}" unless size == first
+      raise ArgumentError, "images must have the same size unless they are padded: #{path} is #{size.join("x")}, but #{paths.first} is #{first.join("x")}" unless size == first
 
       image
-    rescue Tessel::DecodeError, Tessel::UnsupportedError, Tessel::LimitError => e
-      raise Error, "#{path}: #{e.message}"
     end
     frames = scaler ? scaler.scale_all(images) : images.to_a
 
     Animation.new(frames:, delays:, loop: true)
   end
+
+  # The frames are as large as the first image after its own resizing. Larger images are made smaller to fit.
+  def read_padded(paths, width, height, color)
+    box = [width, height] if width && height
+    paths.map do |path|
+      if box
+        scaler = Scaler.new(width: box[0], height: box[1], fit: true)
+      elsif width || height
+        scaler = Scaler.new(width:, height:)
+      end
+      image, size = read_still(path, scaler)
+      scaler&.source = size
+      image = scaler.scale_all([image]).first if scaler && !scaler.fits?(image)
+      box ||= [image.width, image.height]
+      Tessel::Image.new(*box, fill: color).blit(image, (box[0] - image.width) / 2, (box[1] - image.height) / 2)
+    end
+  end
+  private_class_method :read_padded
 
   # Returns the image and the size of its file, both upright, because phones store many photos sideways.
   # A large JPEG file is read at a part of its size when the scaler makes it smaller anyway.
@@ -106,6 +125,8 @@ module Flipbook
     image = size ? Tessel.read(path, min_size: scaler.min_size(size)) : Tessel.read(path)
     size ||= [image.width, image.height]
     [image.upright, image.orientation > 4 ? size.reverse : size]
+  rescue Tessel::DecodeError, Tessel::UnsupportedError, Tessel::LimitError => e
+    raise Error, "#{path}: #{e.message}"
   end
   private_class_method :read_still
 
