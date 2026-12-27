@@ -51,6 +51,8 @@ module Flipbook
 
       value.is_a?(Rational) ? value : Rational(value.to_s)
     rescue ArgumentError, ZeroDivisionError
+      raise ArgumentError, "delay and fps must be finite" if value.is_a?(Float)
+
       raise TypeError, "delay and fps must be numeric"
     end
     private_class_method :rational

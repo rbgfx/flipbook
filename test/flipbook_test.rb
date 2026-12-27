@@ -856,6 +856,9 @@ class FlipbookTest < Test::Unit::TestCase
   def test_timing_rejects_invalid_delays
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, fps: 0) }
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, delay: [0.1]) }
+    [{ fps: Float::INFINITY }, { delay: Float::NAN }].each do |timing|
+      assert_equal "delay and fps must be finite", assert_raise(ArgumentError) { Flipbook::Timing.delays(1, **timing) }.message
+    end
     assert_raise(ArgumentError) { Flipbook::Timing.delays(1, fps: 24, delay: 0.1) }
   end
 

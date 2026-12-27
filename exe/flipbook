@@ -19,10 +19,9 @@ USAGE = <<~TEXT
 
   options: [--frames FIRST..LAST | --frames N] [--speed FACTOR] [--reverse] [--boomerang]
            [--hold SECONDS] [--fade SECONDS] [--max-fps N] [--crop WxH+X+Y] [--width N]
-         [--height N] [--pad COLOR]
-           [--sheet COLUMNS] [--loop N | --no-loop] [--colors N] [--palette global|per_frame]
-           [--dither none|ordered|floyd_steinberg] [--fuzz 0..255] [--jobs N] [--force]
-           [--max-total-pixels N]
+           [--height N] [--pad COLOR] [--sheet COLUMNS] [--loop N | --no-loop] [--colors N]
+           [--palette global|per_frame] [--dither none|ordered|floyd_steinberg] [--fuzz 0..255]
+           [--jobs N] [--force] [--max-total-pixels N]
 
   Makes an animation from PNG, JPEG, PPM, or BMP images in the order given, or edits a GIF or APNG file.
   A folder stands for its images, in the order of the numbers in their names.
@@ -36,7 +35,7 @@ USAGE = <<~TEXT
   --boomerang plays the frames forwards and then backwards.
   --hold shows the last frame longer before the animation starts again.
   --fade lets each image turn into the next one within that time, for example for photos with --delay 2.
---max-fps drops frames but keeps the speed, which makes files smaller.
+  --max-fps drops frames but keeps the speed, which makes files smaller.
   --jobs encodes that many frames at a time. The default is the number of processors, up to 8.
   --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
