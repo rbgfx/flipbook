@@ -8,6 +8,9 @@ module Flipbook
 
     def open(writer_class, path, **options)
       target = File.expand_path(path)
+      # The error of the temporary file would show its name, which nobody asked for.
+      raise Errno::ENOENT, path.to_s unless File.directory?(File.dirname(target))
+
       mode = File.exist?(target) ? File.stat(target).mode & 0o777 : 0o666 & ~File.umask
       io = Tempfile.new(".flipbook-", File.dirname(target))
       io.binmode
