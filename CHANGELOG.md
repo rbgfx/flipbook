@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.11.0] - 2026-12-28
 
 - Print the help with `flipbook help` too, as the other commands of rbgfx do.
 - Take objects with a `to_image` method as frames, such as charts of Inkplot, sketches of Gesso, and pipelines of Retouch.
