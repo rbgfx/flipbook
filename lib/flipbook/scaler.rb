@@ -2,7 +2,8 @@
 
 module Flipbook
   # Scales frames by averaging the area that each new pixel covers.
-  # Rows that repeat within a frame or in the next one are scaled once.
+  # Rows that repeat within a frame or in later ones are scaled once. Where only a part of a row
+  # changed, only that part is scaled again, because little moves in most screen recordings.
   class Scaler
     # Keeps the aspect ratio when only one side is given. With `fit`, it also keeps the aspect ratio
     # inside both sides, and never enlarges.
@@ -13,8 +14,9 @@ module Flipbook
       raise ArgumentError, "width and height must be positive" unless @sides.compact.all?(&:positive?)
 
       @fit = fit
-      @alphas = []
+      @clear = @soft = false
       @narrowed = {}
+      @earlier = {}
       @blocks = []
       @output = []
     end
@@ -42,25 +44,60 @@ module Flipbook
       raise ArgumentError, "frame dimensions must match" unless image.width == @source_width && image.height == @source_height
 
       bytes = image.bytes
-      @alphas |= bytes.unpack("x3C" * (@source_width * @source_height)).uniq
       row_size = @source_width * 4
-      previous = @narrowed
-      @narrowed = {}
       @rows.each_with_index do |(first, weights), y|
         block = bytes.byteslice(first * row_size, weights.length * row_size)
-        lines = weights.each_index.map do |index|
-          row = block.byteslice(index * row_size, row_size)
-          @narrowed[row] ||= previous[row] || narrow(row)
-        end
-        next if @blocks[y] == block
+        before = @blocks[y]
+        next if before == block
 
         @blocks[y] = block
-        @output[y] = combine(lines, weights)
+        rows = split(block)
+        changed = changed_columns(split(before), rows) if before
+        @output[y] = if changed && changed.size <= @width / 2
+          patch(@output[y], rows, weights, changed)
+        else
+          combine(rows.map { |row| narrow_once(row) }, weights)
+        end
       end
       Tessel::Image.from_rgba(@width, @height, @output.join)
     end
 
     private
+
+    def split(block)
+      size = @source_width * 4
+      Array.new(block.bytesize / size) { |index| block.byteslice(index * size, size) }
+    end
+
+    # Returns the target columns that show a pixel which differs between these rows.
+    def changed_columns(before, after)
+      ends = before.zip(after).filter_map do |old, new|
+        next if old == new
+
+        left = (0...old.bytesize).bsearch { |last| old.byteslice(0, last + 1) != new.byteslice(0, last + 1) }
+        right = (1..old.bytesize).bsearch { |count| old.byteslice(-count, count) != new.byteslice(-count, count) }
+        [left / 4, (old.bytesize - right) / 4]
+      end
+      first, last = ends.map(&:first).min, ends.map(&:last).max
+      (first * @width / @source_width)..(((last + 1) * @width - 1) / @source_width)
+    end
+
+    def patch(line, rows, weights, changed)
+      columns = @columns[changed]
+      first = columns.first.first
+      size = columns.last.first + columns.last.last.length - first
+      part = combine(rows.map { |row| narrow(row.byteslice(first * 4, size * 4), columns) }, weights)
+      line.byteslice(0, changed.first * 4) + part + line.byteslice((changed.last + 1) * 4..)
+    end
+
+    # Keeps about as many rows as two frames have.
+    def narrow_once(row)
+      if @narrowed.length > @source_height
+        @earlier = @narrowed
+        @narrowed = {}
+      end
+      @narrowed[row] ||= @earlier[row] || narrow(row, @columns)
+    end
 
     def measure(image)
       @source_width = image.width
@@ -82,7 +119,7 @@ module Flipbook
 
     # Runs after the last frame, because one frame with soft alpha keeps all of them soft.
     def harden(frames)
-      return frames unless @alphas.include?(0) && (@alphas - [0, 255]).empty?
+      return frames if @soft || !@clear
 
       frames.map do |frame|
         pixels = frame.bytes.unpack("N*").map! { |pixel| pixel & 255 < 128 ? 0 : pixel | 255 }
@@ -101,14 +138,18 @@ module Flipbook
     end
 
     # Sums the colors, weighted by alpha, and the alpha of each target column.
-    def narrow(row)
+    def narrow(row, columns)
       pixels = row.unpack("N*")
-      @columns.each_with_object([]) do |(first, weights), sums|
+      start = columns.first.first
+      columns.each_with_object([]) do |(first, weights), sums|
+        first -= start
         red = green = blue = alpha = 0
         index = 0
         while index < weights.length
           pixel = pixels[first + index]
-          share = (pixel & 255) * weights[index]
+          opacity = pixel & 255
+          opacity.zero? ? @clear = true : @soft = true if opacity != 255
+          share = opacity * weights[index]
           red += (pixel >> 24) * share
           green += ((pixel >> 16) & 255) * share
           blue += ((pixel >> 8) & 255) * share
@@ -121,7 +162,7 @@ module Flipbook
 
     def combine(lines, weights)
       total = @source_width * @source_height
-      sums = Array.new(@width * 4, 0)
+      sums = Array.new(lines.first.length, 0)
       lines.each_with_index do |line, index|
         weight = weights[index]
         position = 0

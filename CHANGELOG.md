@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Resize animations in which little moves, such as screen recordings, in about a fifth of the time, with the same pixels.
 - Describe several files at once with `flipbook info *.gif`. It decodes no frames any more, and works for files of any length.
 - Tell the size, number of frames, duration, and loop setting of a file with `Flipbook.info`.
 - Read up to 500 million pixels in the command, such as 27 seconds of 1280x720 at 20 frames per second. Longer files stopped after 5 seconds. The error names the option `--max-total-pixels`.

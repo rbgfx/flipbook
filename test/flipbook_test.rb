@@ -745,6 +745,20 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_resize_of_small_changes_gives_the_same_as_each_frame_alone
+    random = Random.new(1)
+    image = Tessel::Image.new(40, 23, fill: "#336699")
+    frames = Array.new(40) do
+      width, height = random.rand(1..12), random.rand(1..6)
+      image = image.dup.fill_rect(random.rand(41 - width), random.rand(24 - height), width, height, [random.rand(256), random.rand(256), 0, 255])
+    end
+    [{ width: 17 }, { width: 40, height: 9 }, { width: 61 }, { width: 1 }].each do |size|
+      together = Flipbook::Animation.new(frames:, delays: [0.1] * 40, loop: true).resize(**size).frames
+      alone = frames.map { |frame| Flipbook::Animation.new(frames: [frame], delays: [0.1], loop: true).resize(**size).frames.first }
+      assert_equal alone.map(&:bytes), together.map(&:bytes)
+    end
+  end
+
   def test_frames_are_resized_while_they_are_read
     Dir.mktmpdir do |directory|
       random = Random.new(8)
