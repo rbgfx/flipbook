@@ -49,6 +49,8 @@ module Flipbook
 
     class Writer
       def self.open: (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) { (Writer) -> void } -> String
+                   | (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) -> Writer
+      def initialize: (untyped io, width: Integer, height: Integer, ?loop: bool | Integer, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer, ?buffered: bool?) -> void
       def add: (Tessel::Image image, delay: Numeric) -> Writer
       def close: () -> Writer
     end
@@ -57,6 +59,8 @@ module Flipbook
   module GIF
     class Writer
       def self.open: (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]], ?colors: Integer, ?dither: Symbol, ?transparent_index: Integer?, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) { (Writer) -> void } -> String
+                   | (String path, width: Integer, height: Integer, ?loop: bool | Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]], ?colors: Integer, ?dither: Symbol, ?transparent_index: Integer?, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) -> Writer
+      def initialize: (untyped io, width: Integer, height: Integer, ?loop: bool | Integer, ?palette: Symbol | Array[[Integer, Integer, Integer]], ?colors: Integer, ?dither: Symbol, ?transparent_index: Integer?, ?optimize: bool, ?jobs: Integer, ?fuzz: Integer) -> void
       def add: (Tessel::Image image, delay: Numeric) -> Writer
       def close: () -> Writer
     end

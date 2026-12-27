@@ -4,6 +4,7 @@
 
 - Change every frame with `Animation#map`, for example to write on a recording. `map` went through the list of frames, the delays, and the loop setting.
 - Return the number of frames from `Animation#length` and `Animation#size`. Both returned 3.
+- Correct the RBS signatures of `Writer.open`, which returns a writer when it gets no block.
 
 ## [0.10.0] - 2026-12-26
 
