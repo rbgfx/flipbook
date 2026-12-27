@@ -40,7 +40,7 @@ module Flipbook
         if @buffered
           @frames << [copy, seconds]
         else
-          enqueue_frame(copy, @previous_image, delay_fraction(seconds), @frame_count)
+          enqueue_frame(@width * @height, copy, @previous_image, delay_fraction(seconds), @frame_count)
         end
         @frame_count += 1
         @previous_image = copy

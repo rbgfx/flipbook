@@ -108,13 +108,13 @@ end
 
 ### Encode frames in parallel
 
-Photographic GIF frames and shader output take the most time, because every pixel is matched with a palette of 256 colors. Large APNG frames that change everywhere, such as a scrolling page, take long too. `jobs:` encodes that many frames at a time, each in its own process, and writes the same file:
+Photographic GIF frames and shader output take the most time, because every pixel is matched with a palette of 256 colors. Large APNG frames that change everywhere, such as a scrolling page, take long too. `jobs:` encodes in that many processes at a time and writes the same file:
 
 ~~~ruby
 Flipbook.write("animation.gif", frames, fps: 30, jobs: 4)
 ~~~
 
-`GIF::Writer.open` and `APNG::Writer.open` take `jobs:` too. Processes come from `Process.fork`, so Windows and JRuby encode one frame at a time. Small or mostly unchanged frames are written faster without it. The `flipbook` command uses up to eight processors.
+`GIF::Writer.open` and `APNG::Writer.open` take `jobs:` too. Processes come from `Process.fork`, so Windows and JRuby encode one frame at a time. Small or mostly unchanged frames gain little from it. The `flipbook` command uses up to eight processors.
 
 ### APNG and frame optimization
 

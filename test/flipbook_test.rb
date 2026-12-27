@@ -124,6 +124,23 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_jobs_share_large_and_small_frames_among_processes
+    image = Tessel::Image.new(600, 500, fill: "#336699")
+    frames = Array.new(12) do |index|
+      # Every fourth frame changes everywhere, and is large enough for a process of its own.
+      image = index % 4 == 3 ? Tessel::Image.new(600, 500, fill: [index * 20, 0, 0, 255]) : image.dup.fill_rect(index * 9, 40, 300, 200, [0, index * 20, 0, 255])
+    end
+    Dir.mktmpdir do |directory|
+      ["a.gif", "a.png"].each do |name|
+        alone, shared = %w[1 3].map { |jobs| File.join(directory, jobs + name) }
+        Flipbook.write(alone, frames, fps: 10)
+        Flipbook.write(shared, frames, fps: 10, jobs: 3)
+        assert_equal File.binread(alone), File.binread(shared)
+        assert_equal frames.map(&:bytes), Flipbook.read(shared).map(&:bytes)
+      end
+    end
+  end
+
   def test_jobs_report_the_error_of_a_frame_and_keep_the_old_file
     Dir.mktmpdir do |directory|
       path = File.join(directory, "kept.gif")
@@ -132,6 +149,13 @@ class FlipbookTest < Test::Unit::TestCase
         Flipbook::GIF::Writer.open(path, width: 4, height: 3, palette: [[0, 0, 0], [255, 0, 0]], jobs: 2) do |writer|
           [[255, 0, 0, 255], [0, 0, 0, 0], [255, 0, 0, 255]].each { |color| writer.add(Tessel::Image.new(4, 3, fill: color), delay: 0.1) }
         end
+      end
+      assert_include error.message, "transparent palette entry"
+      assert_equal [["kept.gif"], "old"], [Dir.children(directory), File.read(path)]
+      # These frames are large enough for processes of their own.
+      frames = [[255, 0, 0, 255], [0, 0, 0, 0], [255, 0, 0, 255]].map { |color| Tessel::Image.new(600, 500, fill: color) }
+      error = assert_raise(ArgumentError) do
+        Flipbook::GIF::Writer.open(path, width: 600, height: 500, palette: [[0, 0, 0], [255, 0, 0]], jobs: 2) { |writer| frames.each { |frame| writer.add(frame, delay: 0.1) } }
       end
       assert_include error.message, "transparent palette entry"
       assert_equal [["kept.gif"], "old"], [Dir.children(directory), File.read(path)]

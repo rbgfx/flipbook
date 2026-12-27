@@ -132,7 +132,7 @@ module Flipbook
       end
 
       def write_pending(disposal)
-        enqueue_frame(@pending_frame, disposal)
+        enqueue_frame(@pending_frame[:rectangle].last(2).reduce(:*), @pending_frame, disposal)
         @pending_frame = nil
       end
 

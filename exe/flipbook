@@ -36,7 +36,7 @@ USAGE = <<~TEXT
   --hold shows the last frame longer before the animation starts again.
   --fade lets each image turn into the next one within that time, for example for photos with --delay 2.
   --max-fps drops frames but keeps the speed, which makes files smaller.
-  --jobs encodes that many frames at a time. The default is the number of processors, up to 8.
+  --jobs encodes in that many processes at a time. The default is the number of processors, up to 8.
   --max-total-pixels reads long animations. The default is 500000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
 TEXT
