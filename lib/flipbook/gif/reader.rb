@@ -23,9 +23,20 @@ module Flipbook
       end
 
       # Yields each frame as soon as it is decoded and keeps none of them.
-      def each_frame
-        return enum_for(:each_frame) unless block_given?
+      def each_frame(&block)
+        return enum_for(:each_frame) unless block
 
+        read_blocks(&block)
+      end
+
+      def info
+        read_blocks(decode: false) { nil }
+        { width: @width, height: @height, frames: @delays.length, duration: @delays.sum, loop: @loop_setting }
+      end
+
+      private
+
+      def read_blocks(decode: true)
         signature = take(6)
         raise Error, "invalid GIF signature" unless %w[GIF87a GIF89a].include?(signature)
 
@@ -46,15 +57,13 @@ module Flipbook
           marker = byte
           case marker
           when 0x21 then read_extension
-          when 0x2c then yield read_image
+          when 0x2c then yield read_image(decode)
           when 0x3b then @finished = true
           else raise Error, "invalid GIF block marker 0x#{marker.to_s(16)}"
           end
         end
         raise Error, "GIF contains no frames" if @delays.empty?
       end
-
-      private
 
       def default_control
         { delay: 0, disposal: 0, transparent: nil }
@@ -87,7 +96,7 @@ module Flipbook
         end
       end
 
-      def read_image
+      def read_image(decode)
         left, top, width, height, packed = take(9).unpack("v4C")
         raise Error, "invalid GIF image dimensions" if width.zero? || height.zero?
         raise Error, "GIF frame limit exceeded" if @delays.length >= @max_frames
@@ -100,6 +109,10 @@ module Flipbook
         minimum_code_size = byte
         raise Error, "invalid GIF LZW code size" unless minimum_code_size.between?(1, 11)
 
+        unless decode
+          skip_sub_blocks
+          return finish_frame
+        end
         indices = LZW.decode(read_sub_blocks, minimum_code_size, width * height)
         indices = deinterlace(indices, width, height) if (packed & 0x40).positive?
         draw_frame(indices, palette, left, top, width, height)
@@ -129,10 +142,15 @@ module Flipbook
           width, height = visible_width, visible_height
         end
         paint(indices, palette, transparent, left, top, width, height) if width.positive? && height.positive?
-        @delays << Timing.decoded(@control[:delay], 100)
         @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
-        @control = default_control
+        finish_frame
         @canvas.dup
+      end
+
+      def finish_frame
+        @delays << Timing.decoded(@control[:delay], 100)
+        @control = default_control
+        nil
       end
 
       def paint(indices, palette, transparent, left, top, width, height)

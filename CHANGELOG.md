@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- Describe several files at once with `flipbook info *.gif`.
+- Describe several files at once with `flipbook info *.gif`. It decodes no frames any more, and works for files of any length.
+- Tell the size, number of frames, duration, and loop setting of a file with `Flipbook.info`.
+- Read up to 500 million pixels in the command, such as 27 seconds of 1280x720 at 20 frames per second. Longer files stopped after 5 seconds. The error names the option `--max-total-pixels`.
 - Name the file, not a temporary one, when its folder does not exist.
 - Explain an `--fps` that is not finite, such as `1e400`, which ended the command with an error of Ruby.
 - Let images turn into each other, for a slide show, with `Animation#fade` or `--fade 0.5` in the command.

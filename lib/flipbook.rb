@@ -61,6 +61,12 @@ module Flipbook
     nil
   end
 
+  # Returns the size, number of frames, duration in seconds, and loop setting. It decodes no frames, so
+  # that it takes little time and memory for long recordings too.
+  def info(path, **options)
+    open_reader(path, { max_total_pixels: 1 << 64, **options }).info
+  end
+
   # With a width or height, each frame is resized as soon as it is read, and its full size is forgotten.
   def read_animation(path, width: nil, height: nil, **options)
     reader = open_reader(path, options)

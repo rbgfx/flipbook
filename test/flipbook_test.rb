@@ -20,6 +20,21 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal bytes, decode_lzw(unwrap_sub_blocks(encoded), 8, expected_size: bytes.bytesize)
   end
 
+  def test_info_tells_the_same_as_the_decoded_animation
+    images = Array.new(4) { |index| Tessel::Image.new(6, 5, fill: "#336699").fill_rect(index, 1, 2, 3, [index * 60, 0, 0, index.odd? ? 255 : 0]) }
+    Dir.mktmpdir do |directory|
+      [["a.gif", { palette: :per_frame, loop: 3 }], ["b.gif", { palette: :global, loop: false }], ["c.apng", { loop: true }]].each do |name, options|
+        path = File.join(directory, name)
+        Flipbook.write(path, images, delay: [0.1, 0.25, 0.1, 1], **options)
+        animation = Flipbook.read_animation(path)
+        assert_equal({ width: 6, height: 5, frames: 4, duration: animation.duration, loop: animation.loop }, Flipbook.info(path))
+        assert_raise(Flipbook::Error) { Flipbook.info(path, max_total_pixels: 119) }
+        File.binwrite(path, File.binread(path)[0..-9])
+        assert_raise(Flipbook::Error) { Flipbook.info(path) }
+      end
+    end
+  end
+
   def test_gif_write_uses_cumulative_centisecond_rounding
     images = [solid([255, 0, 0, 255]), solid([255, 0, 0, 255]), solid([255, 0, 0, 255])]
     images[1][1, 0] = [0, 0, 255, 255]
@@ -787,7 +802,7 @@ class FlipbookTest < Test::Unit::TestCase
       _, message, status = run_command(input, "-o", output)
       assert_equal [true, 1], [message.include?("--force"), status]
       _, message, status = run_command(input, "--max-total-pixels", "39", "-o", output, "--force")
-      assert_equal [true, 1], [message.include?("max_total_pixels"), status]
+      assert_equal [true, 1], [message.include?("--max-total-pixels"), status]
       assert_equal 0, run_command("info", input, "--max-total-pixels", "40").last
       assert_equal 0, run_command(input, "--fuzz", "255", "-o", output, "--force").last
       assert_equal [0] * 5, Flipbook.read(output).map { |frame| frame[0, 0][0] }

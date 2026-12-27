@@ -45,6 +45,11 @@ module Flipbook
         end
       end
 
+      def info
+        delays = parse.map(&:delay)
+        { width: @width, height: @height, frames: delays.length, duration: delays.sum, loop: @loop_setting }
+      end
+
       private
 
       def parse

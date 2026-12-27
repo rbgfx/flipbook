@@ -37,7 +37,7 @@ USAGE = <<~TEXT
   --fade lets each image turn into the next one within that time, for example for photos with --delay 2.
   --max-fps drops frames but keeps the speed, which makes files smaller.
   --jobs encodes that many frames at a time. The default is the number of processors, up to 8.
-  --max-total-pixels reads long animations. The default is 100000000 pixels in all frames together.
+  --max-total-pixels reads long animations. The default is 500000000 pixels in all frames together.
   Frame numbers start at 0. A negative number counts from the end.
 TEXT
 
@@ -46,11 +46,13 @@ def usage_error(message)
   exit 2
 end
 
+# These frames take 2 GB of memory. The library allows less, because it also reads files of strangers.
+MAX_TOTAL_PIXELS = 500_000_000
+
 def info(path, limits, indent)
-  animation = Flipbook.read_animation(path, **limits)
-  frame = animation.frames.first
-  loops = { true => "forever", false => "no" }.fetch(animation.loop, animation.loop)
-  lines = ["size: #{frame.width}x#{frame.height}", "frames: #{animation.frames.length}", "duration: #{animation.duration.to_f.round(3)} s", "loop: #{loops}"]
+  facts = Flipbook.info(path, **limits)
+  loops = { true => "forever", false => "no" }.fetch(facts[:loop], facts[:loop])
+  lines = ["size: #{facts[:width]}x#{facts[:height]}", "frames: #{facts[:frames]}", "duration: #{facts[:duration].to_f.round(3)} s", "loop: #{loops}"]
   puts(lines.map { |line| "#{indent}#{line}" })
 end
 
@@ -142,7 +144,7 @@ begin
   elsif stills.any? && timing.any?
     animation = Flipbook.read_images(ARGV, **timing, **size, pad:)
   else
-    animation = ARGV.map { |path| Flipbook.read_animation(path, **limits, **size) }.inject(:+)
+    animation = ARGV.map { |path| Flipbook.read_animation(path, max_total_pixels: MAX_TOTAL_PIXELS, **limits, **size) }.inject(:+)
     animation.delays = Flipbook::Timing.delays(animation.frames.length, **timing, warn_short: false) if timing.any?
   end
   animation = animation.slice(edits[:frames]) if edits[:frames]
@@ -169,5 +171,5 @@ begin
 rescue OptionParser::ParseError => e
   usage_error(e.message)
 rescue Flipbook::Error, ArgumentError, SystemCallError => e
-  abort "flipbook: #{e.message.sub(/ @ \w+(?= - )/, "")}"
+  abort "flipbook: #{e.message.sub(/ @ \w+(?= - )/, "").sub("max_total_pixels", "--max-total-pixels")}"
 end

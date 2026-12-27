@@ -198,9 +198,15 @@ end.write("progress.gif")
 
 `duration` returns the length in seconds, and `length` the number of frames.
 
+`Flipbook.info` tells the same about a file without decoding its frames, for example to check an upload first:
+
+~~~ruby
+Flipbook.info("animation.gif") # => { width: 1280, height: 720, frames: 300, duration: (15/1), loop: true }
+~~~
+
 ### Limits
 
-`max_pixels:`, `max_frames:`, and `max_total_pixels:` can lower the decoder's resource limits for untrusted files. `max_total_pixels:` counts the pixels of all frames and defaults to 100 million, which is about 100 frames of 1280×720 pixels. Raise it for longer recordings of your own:
+`max_pixels:`, `max_frames:`, and `max_total_pixels:` can lower the decoder's resource limits for untrusted files. `max_total_pixels:` counts the pixels of all frames and defaults to 100 million, which is about 100 frames of 1280×720 pixels. Raise it for longer recordings of your own. The command reads up to 500 million:
 
 ~~~ruby
 Flipbook.read_animation("animation.gif", max_total_pixels: 1_000_000_000, width: 640)
