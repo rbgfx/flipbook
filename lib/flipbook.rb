@@ -32,6 +32,7 @@ module Flipbook
       options = extension == ".gif" ? { colors:, dither:, **stream_palette(palette) } : {}
       return write_stream(extension == ".gif" ? GIF::Writer : APNG::Writer, path, frames, fps:, delay:, loop:, optimize:, jobs:, fuzz:, **options)
     end
+    frames = frames.map { |frame| image_of(frame) } if frames.is_a?(Array)
     raise TypeError, "frames must be an array or another Enumerable of Tessel::Image values" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
     raise ArgumentError, "at least one frame is required" if frames.empty?
     raise ArgumentError, "frame dimensions must match" unless frames.all? { |frame| frame.width == frames.first.width && frame.height == frames.first.height }
@@ -184,12 +185,17 @@ module Flipbook
   end
   private_class_method :write_gif
 
+  # Charts of Inkplot, sketches of Gesso, and others turn into images.
+  def image_of(frame) = !frame.is_a?(Tessel::Image) && frame.respond_to?(:to_image) ? frame.to_image : frame
+  private_class_method :image_of
+
   # Holds only the frames that the writer compares, so a long animation needs little memory.
   def write_stream(writer_class, path, frames, fps:, delay:, **options)
     delays = Timing.delays(delay.is_a?(Array) ? delay.length : 1, fps:, delay:, warn_short: false)
     writer = nil
     count = 0
     frames.each_entry do |frame|
+      frame = image_of(frame)
       raise TypeError, "frames must be Tessel::Image values" unless frame.is_a?(Tessel::Image)
 
       writer ||= writer_class.open(path, width: frame.width, height: frame.height, **options)

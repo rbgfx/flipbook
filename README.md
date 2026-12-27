@@ -45,6 +45,8 @@ end
 Flipbook.write("animation.gif", frames, fps: 30, loop: true)
 ~~~
 
+Frames can also be objects with a `to_image` method, such as charts of [Inkplot](https://github.com/rbgfx/inkplot).
+
 Turn a folder of PNG, JPEG, PPM, or BMP images of one size into an animation. `read_images` returns an animation that you can [edit](#edit-an-animation). `width:` or `height:` shrinks each screenshot as soon as it is read, so hundreds of large ones fit into memory:
 
 ~~~ruby

@@ -54,6 +54,21 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_write_takes_objects_with_to_image
+    images = %w[#ff0000 #0000ff].map { |color| Tessel::Image.new(4, 4, fill: color) }
+    charts = images.map { |image| Struct.new(:to_image).new(image) }
+    Dir.mktmpdir do |directory|
+      %w[a.gif a.apng].each do |name|
+        paths = %w[images charts stream].map { |kind| File.join(directory, "#{kind}-#{name}") }
+        Flipbook.write(paths[0], images, fps: 2)
+        Flipbook.write(paths[1], charts, fps: 2)
+        Flipbook.write(paths[2], charts.each, fps: 2)
+        assert_equal File.binread(paths[0]), File.binread(paths[1])
+        assert_equal images.map(&:bytes), Flipbook.read(paths[2]).map(&:bytes)
+      end
+    end
+  end
+
   def test_write_takes_frames_one_at_a_time_from_an_enumerator
     frame = ->(index) { Tessel::Image.new(20, 10, fill: "#204060").fill_rect(index, 2, 3, 3, [255, index, 0, 255]) }
     images = Array.new(40, &frame)

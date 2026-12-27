@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Take objects with a `to_image` method as frames, such as charts of Inkplot, sketches of Gesso, and pipelines of Retouch.
 - Name the broken file in the errors of the `flipbook` command.
 - Write large GIF files in less time and with less memory. Opaque frames are recognized faster, and `jobs:` covers more of the work.
 - Write animations with small changes, such as screen recordings, faster with `jobs:`. Each frame had its own process, which took longer than to encode the frame. The command uses `jobs:` by default.
