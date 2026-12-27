@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Print the help with `flipbook help` too, as the other commands of rbgfx do.
 - Take objects with a `to_image` method as frames, such as charts of Inkplot, sketches of Gesso, and pipelines of Retouch.
 - Name the broken file in the errors of the `flipbook` command.
 - Write large GIF files in less time and with less memory. Opaque frames are recognized faster, and `jobs:` covers more of the work.

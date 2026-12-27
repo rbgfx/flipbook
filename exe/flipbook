@@ -123,6 +123,7 @@ parser = OptionParser.new do |opts|
 end
 
 begin
+  ARGV[0] = "--help" if ARGV == ["help"]
   parser.parse!(ARGV)
   if ARGV.first == "info"
     paths = ARGV.drop(1)

@@ -1104,6 +1104,11 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_command_prints_its_version_and_help
+    assert_equal ["#{Flipbook::VERSION}\n", "", 0], run_command("-v")
+    assert_equal run_command("--help"), run_command("help")
+  end
+
   private
 
   def channel_differences(first, second)
