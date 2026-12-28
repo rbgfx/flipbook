@@ -70,7 +70,8 @@ module Flipbook
       private
 
       def seekable?(io)
-        io.respond_to?(:pos) && io.respond_to?(:seek)
+        # A pipe has both methods, but raises an error.
+        io.respond_to?(:pos) && io.respond_to?(:seek) && !io.pos.nil?
       rescue IOError, SystemCallError
         false
       end
