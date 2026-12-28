@@ -703,6 +703,12 @@ class FlipbookTest < Test::Unit::TestCase
     third = second.dup
     third[0, 2] = [0, 0, 255, 255]
     delays = [Rational(1, 30), Rational(2, 1), Rational(1, 4)]
+    # A file holds numbers up to 65535.
+    { Rational(65_536, 65_535) => Rational(65_535, 65_534), Rational(1, 65_536) => Rational(1, 65_535), Rational(65_535) => Rational(65_535), Rational(1, 65_535) => Rational(1, 65_535) }.each do |given, stored|
+      io = StringIO.new("".b)
+      Flipbook::APNG::Writer.new(io, width: 1, height: 1).add(Tessel::Image.new(1, 1), delay: given).close
+      assert_equal [stored], Flipbook::APNG::Reader.new(io.string).tap(&:read).delays
+    end
     Dir.mktmpdir do |directory|
       path = File.join(directory, "animation.png")
       { true => true, false => false, 1 => false, 3 => 3 }.each do |written, read|
@@ -1569,6 +1575,12 @@ class FlipbookTest < Test::Unit::TestCase
       square = Flipbook.read_images(paths, fps: 4, width: 8, height: 8, pad: "#00000000").frames
       assert_equal [[0, 2, 8, 4], [2, 0, 4, 8], [0, 2, 8, 4], [3, 3, 2, 2]], areas.call(square)
       assert_equal [[0, 0, 4, 2], [1, 0, 1, 2]], areas.call(Flipbook.read_images(paths.first(2), fps: 4, width: 4, pad: "#0000ff").frames)
+
+      # Of a photo that is read smaller, the size of the file counts.
+      photo = File.join(directory, "photo.jpg")
+      Tessel::Image.new(100, 90, fill: "#ff0000").write(photo)
+      padded = Flipbook.read_images([photo], fps: 4, width: 6, pad: "#0000ff").frames.first
+      assert_equal [6, 5], [padded.width, padded.height]
 
       output = File.join(directory, "slides.png")
       assert_equal ["#{output}\n", "", 0], run_command(*paths, "--fps", "4", "--pad", "#0000ff", "--frames", "1", "-o", output)

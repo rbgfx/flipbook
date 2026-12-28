@@ -133,13 +133,7 @@ module Flipbook
         largest = (indices.bytes.uniq - [transparent]).max
         raise Error, "GIF palette index is out of range" if largest && largest >= palette.length
 
-        visible_width = (@width - left).clamp(0, width)
-        visible_height = (@height - top).clamp(0, height)
-        if visible_width < width || visible_height < height
-          indices = indices.unpack("a#{width}" * visible_height).map { |row| row.byteslice(0, visible_width) }.join
-          width, height = visible_width, visible_height
-        end
-        paint(indices, palette, transparent, left, top, width, height) if width.positive? && height.positive?
+        paint(indices, palette, transparent, left, top, width, height)
         @previous_disposal = { method: disposal, rect: [left, top, width, height], restore: }
         finish_frame
         @canvas.dup
