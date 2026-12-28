@@ -33,7 +33,7 @@ module Flipbook
       return write_stream(extension == ".gif" ? GIF::Writer : APNG::Writer, path, frames, fps:, delay:, loop:, optimize:, jobs:, fuzz:, **options)
     end
     frames = frames.map { |frame| image_of(frame) } if frames.is_a?(Array)
-    raise TypeError, "frames must be an array or another Enumerable of Tessel::Image values" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
+    raise TypeError, "frames must be an array or another Enumerable of Tessel::Image values; Flipbook.read_images reads files" unless frames.is_a?(Array) && frames.all? { |frame| frame.is_a?(Tessel::Image) }
     raise ArgumentError, "at least one frame is required" if frames.empty?
     raise ArgumentError, "frame dimensions must match" unless frames.all? { |frame| frame.width == frames.first.width && frame.height == frames.first.height }
 

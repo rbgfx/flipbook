@@ -206,6 +206,8 @@ class FlipbookTest < Test::Unit::TestCase
       assert_equal %w[kept.apng kept.gif], Dir.children(directory).sort
     end
     assert_raise(TypeError) { Flipbook.write("frames.gif", image, fps: 10) }
+    error = assert_raise(TypeError) { Flipbook.write("frames.gif", ["1.png"], fps: 10) }
+    assert_match(/Flipbook\.read_images reads files/, error.message)
     error = assert_raise(Errno::ENOENT) { Flipbook.write("no/such/frames.gif", [image], fps: 10) }
     assert_equal "No such file or directory - no/such/frames.gif", error.message
   end
