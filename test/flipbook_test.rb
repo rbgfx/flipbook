@@ -980,37 +980,39 @@ class FlipbookTest < Test::Unit::TestCase
   end
 
   def test_write_explains_wrong_arguments
-    image = solid([255, 0, 0, 255])
-    clear = solid([0, 0, 0, 0])
-    colors = Array.new(256) { |index| [index, 0, 0] }
-    {
-      ["a.webp", [image], {}] => "output path must end in .gif, .png, or .apng",
-      ["a.gif", [], {}] => "at least one frame is required",
-      ["a.gif", [image, Tessel::Image.new(2, 2)], {}] => "frame dimensions must match",
-      ["a.gif", [image, Tessel::Image.new(3, 1)], {}] => "frame dimensions must match",
-      ["a.gif", [clear], { palette: colors }] => "palette needs one free entry for transparency",
-      ["a.gif", [image], { palette: :best }] => "palette must be :global, :per_frame, or an RGB array",
-      ["a.gif", [image].each, { palette: :best }] => "palette must be :global, :per_frame, or an RGB array",
-      ["a.gif", [image], { palette: [] }] => "palette must contain 1 to 256 colors",
-      ["a.gif", [image], { colors: 257 }] => "colors must be between 2 and 256",
-      ["a.gif", [image], { colors: 2.5 }] => "colors must be between 2 and 256",
-      ["a.gif", [image], { dither: :wavy }] => "unknown dither: wavy; use none, ordered, or floyd_steinberg",
-      ["a.gif", [image], { loop: 65_536 }] => "loop must be true, false, or an integer from 0 to 65535",
-      ["a.png", [image], { loop: 1 << 32 }] => "loop must be true, false, or an integer from 0 to 4294967295",
-      ["a.gif", [image], { fps: nil, delay: 655.36 }] => "GIF frame delays cannot exceed 655.35 seconds",
-      ["a.png", [image], { fps: nil, delay: 65_535.1 }] => "APNG frame delay cannot exceed 65535 seconds",
-      ["a.gif", [image], { fps: nil }] => "fps or delay is required",
-      ["a.gif", [image], { delay: 1 }] => "provide fps or delay, not both",
-      ["a.gif", [image], { fps: nil, delay: 0 }] => "delay must be positive"
-    }.each do |(path, frames, options), message|
-      assert_equal message, assert_raise(ArgumentError) { Flipbook.write(path, frames, fps: 10, **options) }.message
+    Dir.mktmpdir do |directory|
+      image = solid([255, 0, 0, 255])
+      clear = solid([0, 0, 0, 0])
+      colors = Array.new(256) { |index| [index, 0, 0] }
+      {
+        ["a.webp", [image], {}] => "output path must end in .gif, .png, or .apng",
+        ["a.gif", [], {}] => "at least one frame is required",
+        ["a.gif", [image, Tessel::Image.new(2, 2)], {}] => "frame dimensions must match",
+        ["a.gif", [image, Tessel::Image.new(3, 1)], {}] => "frame dimensions must match",
+        ["a.gif", [clear], { palette: colors }] => "palette needs one free entry for transparency",
+        ["a.gif", [image], { palette: :best }] => "palette must be :global, :per_frame, or an RGB array",
+        ["a.gif", [image].each, { palette: :best }] => "palette must be :global, :per_frame, or an RGB array",
+        ["a.gif", [image], { palette: [] }] => "palette must contain 1 to 256 colors",
+        ["a.gif", [image], { colors: 257 }] => "colors must be between 2 and 256",
+        ["a.gif", [image], { colors: 2.5 }] => "colors must be between 2 and 256",
+        ["a.gif", [image], { dither: :wavy }] => "unknown dither: wavy; use none, ordered, or floyd_steinberg",
+        ["a.gif", [image], { loop: 65_536 }] => "loop must be true, false, or an integer from 0 to 65535",
+        ["a.png", [image], { loop: 1 << 32 }] => "loop must be true, false, or an integer from 0 to 4294967295",
+        ["a.gif", [image], { fps: nil, delay: 655.36 }] => "GIF frame delays cannot exceed 655.35 seconds",
+        ["a.png", [image], { fps: nil, delay: 65_535.1 }] => "APNG frame delay cannot exceed 65535 seconds",
+        ["a.gif", [image], { fps: nil }] => "fps or delay is required",
+        ["a.gif", [image], { delay: 1 }] => "provide fps or delay, not both",
+        ["a.gif", [image], { fps: nil, delay: 0 }] => "delay must be positive"
+      }.each do |(path, frames, options), message|
+        assert_equal message, assert_raise(ArgumentError) { Flipbook.write(File.join(directory, path), frames, fps: 10, **options) }.message
+      end
+      [[256, 0, 0], [0, -1, 0], [0, 0], [0, 0, 0, 0], [0.5, 0, 0], 7].each do |color|
+        assert_equal "palette colors must be RGB triples", assert_raise(TypeError) { Flipbook.write(File.join(directory, "a.gif"), [image], fps: 10, palette: [color]) }.message
+      end
+      %w[a.gif a.png].each { |path| assert_raise(TypeError) { Flipbook.write(File.join(directory, path), [image], fps: 10, optimize: 1) } }
+      assert_raise(TypeError) { Flipbook.write(File.join(directory, "a.gif"), [image], fps: "10") }
+      assert_empty Dir.children(directory)
     end
-    [[256, 0, 0], [0, -1, 0], [0, 0], [0, 0, 0, 0], [0.5, 0, 0], 7].each do |color|
-      assert_equal "palette colors must be RGB triples", assert_raise(TypeError) { Flipbook.write("a.gif", [image], fps: 10, palette: [color]) }.message
-    end
-    %w[a.gif a.png].each { |path| assert_raise(TypeError) { Flipbook.write(path, [image], fps: 10, optimize: 1) } }
-    assert_raise(TypeError) { Flipbook.write("a.gif", [image], fps: "10") }
-    assert_false File.exist?("a.gif")
   end
 
   def test_writers_explain_wrong_arguments
