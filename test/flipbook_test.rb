@@ -8,16 +8,24 @@ require "flipbook"
 
 class FlipbookTest < Test::Unit::TestCase
   def test_gif_lzw_round_trips_code_width_growth_and_dictionary_reset
-    bytes = String.new(capacity: 20_000, encoding: Encoding::BINARY)
-    state = 1
-    20_000.times do
-      state = (state * 1_103_515_245 + 12_345) & 0x7fff_ffff
-      bytes << (state & 255)
-    end
+    bytes = Random.new(1).bytes(20_000)
 
     encoded = Flipbook::GIF::LZW.encode(bytes, 8)
     assert_equal bytes, Flipbook::GIF::LZW.decode(unwrap_sub_blocks(encoded), 8, bytes.bytesize)
     assert_equal bytes, decode_lzw(unwrap_sub_blocks(encoded), 8, expected_size: bytes.bytesize)
+  end
+
+  def test_gif_lzw_starts_with_a_clear_code_and_ends_at_any_width
+    random = Random.new(2)
+    (2..8).each do |size|
+      [*0..40, 252, 253, 254, 255, 509, 510, 511].each do |length|
+        bytes = Array.new(length) { random.rand(1 << size) }.pack("C*")
+        encoded = unwrap_sub_blocks(Flipbook::GIF::LZW.encode(bytes, size))
+        assert_equal 1 << size, read_lzw_code(encoded, 0, size + 1)
+        assert_equal bytes, decode_lzw(encoded, size, expected_size: length), "#{size} bits, #{length} indices"
+      end
+    end
+    [1, 9].each { |size| assert_raise(ArgumentError) { Flipbook::GIF::LZW.encode("\0", size) } }
   end
 
   def test_info_tells_the_same_as_the_decoded_animation
@@ -323,6 +331,16 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_gif_needs_no_free_color_for_translucent_pixels_that_stay_visible
+    image = Tessel::Image.new(2, 1)
+    image[0, 0], image[1, 0] = [0, 0, 0, 200], [255, 0, 0, 200]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "a.gif")
+      Flipbook.write(path, [image], fps: 10, colors: 2)
+      assert_equal [[0, 0, 0, 255], [255, 0, 0, 255]], Flipbook.read(path).first.then { |frame| [frame[0, 0], frame[1, 0]] }
+    end
+  end
+
   def test_gif_accepts_a_full_custom_palette
     palette = Array.new(256) { |index| [index, 255 - index, 0] }
     frames = [solid([0, 255, 0, 255]), solid([255, 0, 0, 255])]
@@ -603,6 +621,79 @@ class FlipbookTest < Test::Unit::TestCase
       assert_raise(Flipbook::Error) { Flipbook::APNG::Reader.new(valid, limit => value).read }
     end
     assert_raise(Flipbook::Error) { Flipbook::APNG::Reader.new(apng(2, 1, [[0, 0, 0, 0, image + image]]), max_pixels: 1).read }
+    assert_equal 2, Flipbook::APNG::Reader.new(valid, max_pixels: 1, max_frames: 2, max_total_pixels: 2).read.length
+    %i[max_pixels max_frames max_total_pixels].each { |limit| assert_raise(ArgumentError) { Flipbook::APNG::Reader.new(valid, limit => 0) } }
+  end
+
+  def test_apng_reader_names_the_fault_of_a_file
+    pixel = [[255, 0, 0, 255]]
+    build = ->(chunks) { chunks.each_with_object(Tessel::SIGNATURE.dup) { |(type, data), png| Tessel::PNG::Chunk.write(png, type, data) } }
+    valid = png_chunks(apng(1, 1, [[0, 0, 0, 0, pixel], [0, 0, 0, 0, pixel]]))
+    header, control, first, image, second, data, finish = valid
+    message = ->(bytes) { assert_raise(Flipbook::Error) { Flipbook::APNG::Reader.new(bytes).read }.message }
+    size = ->(width, height) { ["IHDR", [width, height].pack("N2") + header[1].byteslice(8..)] }
+    place = ->(*numbers) { ["fcTL", [0, *numbers].pack("N5") + first[1].byteslice(20..)] }
+    {
+      [control, header, *valid.drop(2)] => "PNG is missing IHDR", [header, header, *valid.drop(1)] => "invalid PNG header",
+      [["IHDR", header[1].chop], *valid.drop(1)] => "invalid PNG header", [["IHDR", "#{header[1]}\0"], *valid.drop(1)] => "invalid PNG header",
+      [size.call(0, 1), *valid.drop(1)] => "invalid APNG dimensions", [size.call(1, 0), *valid.drop(1)] => "invalid APNG dimensions",
+      [size.call(20_000, 20_000), *valid.drop(1)] => "invalid APNG dimensions",
+      [header, ["acTL", "#{control[1]}\0"], *valid.drop(2)] => "invalid APNG animation control", [header, ["acTL", control[1].chop], *valid.drop(2)] => "invalid APNG animation control",
+      [header, ["acTL", [0, 0].pack("N2")], image, finish] => "APNG contains no frames", [header, image, finish] => "PNG contains no animation",
+      [header, ["acTL", [3, 0].pack("N2")], *valid.drop(2)] => "APNG frame count does not match its control chunk",
+      [header, control, ["fcTL", first[1].chop], *valid.drop(3)] => "invalid APNG frame control", [header, control, ["fcTL", "#{first[1]}\0"], *valid.drop(3)] => "invalid APNG frame control",
+      [header, control, image, data, finish] => "invalid APNG frame data", [header, control, first, image, second, ["fdAT", "\0\0\2"], finish] => "invalid APNG frame data",
+      [header, control, first, image, second, ["fdAT", [3].pack("N") + data[1].byteslice(4..)], finish] => "APNG chunks are out of order",
+      [header, control, first, image, second, ["fdAT", [2].pack("N")], finish] => /\Ainvalid APNG frame: /,
+      **[[0, 1, 0, 0], [1, 0, 0, 0], [2, 1, 0, 0], [1, 2, 0, 0], [1, 1, 1, 0], [1, 1, 0, 1]].to_h { |numbers| [[header, control, place.call(*numbers), *valid.drop(3)], "APNG frame rectangle is outside the canvas"] }
+    }.each { |chunks, expected| assert_operator expected, :===, message.call(build.call(chunks)), chunks.map(&:first).join(" ") }
+
+    whole = build.call(valid)
+    assert_equal "invalid PNG signature", message.call("\0#{whole}".b)
+    assert_equal "truncated APNG data", message.call(whole.byteslice(0, whole.bytesize - 12))
+    assert_equal "truncated APNG data", message.call(whole.byteslice(0, whole.bytesize - 1))
+    wrong = whole.dup.tap { |bytes| bytes.setbyte(-1, bytes.getbyte(-1) ^ 1) }
+    assert_equal "APNG CRC mismatch", message.call(wrong)
+    # Browsers read a denominator of zero as 100.
+    timed = [header, control, ["fcTL", first[1].dup.tap { |bytes| bytes[20, 4] = [7, 0].pack("n2") }], *valid.drop(3)]
+    assert_equal [Rational(7, 100), Rational(1, 10)], Flipbook::APNG::Reader.new(build.call(timed)).tap(&:read).delays
+  end
+
+  def test_apng_reader_shares_one_palette_among_all_frames
+    colors = [[255, 0, 0, 255], [0, 0, 255, 128]]
+    row = ->(*indices) { Zlib::Deflate.deflate(["\0", *indices.map(&:chr)].join.b) }
+    control = ->(sequence) { [sequence, 2, 1, 0, 0, 1, 10, 0, 0].pack("N5n2C2") }
+    png = [["IHDR", [2, 1, 8, 3, 0, 0, 0].pack("N2C5")], ["acTL", [2, 0].pack("N2")], ["PLTE", colors.flat_map { |color| color.first(3) }.pack("C*")], ["tRNS", colors.map(&:last).pack("C*")],
+           ["fcTL", control.call(0)], ["IDAT", row.call(0, 1)], ["fcTL", control.call(1)], ["fdAT", [2].pack("N") + row.call(1, 0)], ["IEND", ""]]
+    bytes = png.each_with_object(Tessel::SIGNATURE.dup) { |(type, data), output| Tessel::PNG::Chunk.write(output, type, data) }
+    assert_equal [colors, colors.reverse], Flipbook::APNG::Reader.new(bytes).read.map { |frame| [frame[0, 0], frame[1, 0]] }
+  end
+
+  def test_apng_writer_checks_the_size_of_frames_and_closes_once
+    io = StringIO.new("".b)
+    writer = Flipbook::APNG::Writer.new(io, width: 2, height: 1, loop: 0xffff_ffff)
+    [Tessel::Image.new(2, 2), Tessel::Image.new(1, 1)].each { |image| assert_raise(ArgumentError) { writer.add(image, delay: 1) } }
+    2.times { writer.add(solid([255, 0, 0, 255]), delay: 1) }
+    assert_same writer, writer.close.close
+    chunks = png_chunks(io.string)
+    assert_equal %w[IHDR acTL fcTL IDAT fcTL fdAT IEND], chunks.map(&:first)
+    assert_equal [2, 0xffff_ffff], chunks[1][1].unpack("N2")
+    # A frame without any change still needs one pixel, which is the first one.
+    assert_equal [1, 1, 1, 0, 0], chunks[4][1].unpack("N5")
+  end
+
+  def test_written_files_keep_the_permissions_of_the_file_that_they_replace
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "a.gif")
+      old = File.umask(0o027)
+      Flipbook.write(path, [solid([255, 0, 0, 255])], fps: 10)
+      assert_equal 0o640, File.stat(path).mode & 0o777
+      File.chmod(0o755, path)
+      Flipbook.write(path, [solid([255, 0, 0, 255])], fps: 10)
+      assert_equal 0o755, File.stat(path).mode & 0o777
+    ensure
+      File.umask(old)
+    end
   end
 
   def test_apng_streaming_falls_back_for_non_seekable_io
@@ -717,6 +808,43 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_fading_weighs_translucent_colors_by_their_alpha
+    random = Random.new(3)
+    first, second = Array.new(2) { Tessel::Image.from_rgba(16, 16, Array.new(256) { [random.rand(256), random.rand(256), random.rand(256), [0, 255, random.rand(256)].sample(random:)] }.flatten.pack("C*")) }
+    faded = Flipbook::Animation.new(frames: [first, second], delays: [1, 1], loop: false).fade(0.3, fps: 10).frames
+    assert_equal 5, faded.length
+    faded[1..3].each.with_index(1) do |image, step|
+      256.times do |place|
+        one, other = [first, second].map { |frame| frame[place % 16, place / 16] }
+        weights = [one[3] * Rational(4 - step, 4), other[3] * Rational(step, 4)]
+        color = weights.sum.zero? ? [0, 0, 0, 0] : [*(0..2).map { |channel| ((one[channel] * weights[0]) + (other[channel] * weights[1])) / weights.sum }, weights.sum].map(&:round)
+        assert_equal color, image[place % 16, place / 16], "step #{step}, pixel #{place}"
+      end
+    end
+  end
+
+  def test_max_fps_shows_the_frame_of_each_moment
+    random = Random.new(4)
+    40.times do |round|
+      rate = [Rational(3, 2), 10, Rational(7, 3), 25][round % 4]
+      delays = Array.new(random.rand(1..9)) { Rational(random.rand(1..30), 100) / rate * 10 }
+      frames = delays.each_index.map { |index| solid([index, 0, 0, 255]) }
+      limited = Flipbook::Animation.new(frames:, delays:, loop: true).max_fps(rate)
+      assert_equal delays.sum, limited.duration
+      next assert_equal(delays, limited.delays) if delays.all? { |delay| delay * rate >= 1 }
+
+      visible = lambda do |animation, time|
+        ends = animation.delays.each_with_object([]) { |delay, sums| sums << (sums.last || 0) + delay }
+        animation.frames[ends.index { |finish| finish > time }][0, 0][0]
+      end
+      original = Flipbook::Animation.new(frames:, delays:, loop: true)
+      (0...(delays.sum * rate).ceil).each { |slot| assert_equal visible.call(original, slot / rate.to_r), visible.call(limited, slot / rate.to_r), "round #{round}, slot #{slot}" }
+      assert_operator limited.delays[..-2].min || 1, :>=, 1 / rate.to_r
+    end
+    long = Flipbook::Animation.new(frames: [solid([1, 0, 0, 255])] * 2, delays: [0.15, 0.15], loop: true)
+    assert_equal [0.15, 0.15], long.max_fps(10).delays
+  end
+
   def test_speed_scales_delays_and_drops_frames_that_would_be_too_short
     frames = Array.new(6) { |index| Tessel::Image.new(1, 1, fill: [index, 0, 0, 255]) }
     animation = ->(delay, count = 6) { Flipbook::Animation.new(frames: frames.first(count), delays: [delay] * count, loop: true) }
@@ -729,6 +857,52 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [[0], [Rational(3, 500)]], kept.(animation.(Rational(1, 10)).speed(100))
     assert_equal [[0, 1, 2, 3, 4, 5], [Rational(1, 60)] * 6], kept.(animation.(Rational(1, 60)).speed(1))
     [0, -1, Float::NAN, Float::INFINITY, "2", nil].each { |factor| assert_raise(ArgumentError) { animation.(1).speed(factor) } }
+  end
+
+  def test_speed_is_exact_and_keeps_frames_of_a_fiftieth_of_a_second
+    animation = ->(*delays) { Flipbook::Animation.new(frames: delays.each_index.map { |index| solid([index, 0, 0, 255]) }, delays:, loop: true) }
+    assert_equal [Rational(1, 11), Rational(2, 11)], animation.call(0.1, 0.2).speed(1.1).delays
+    assert_equal [Rational(1, 50)] * 3, animation.call(0.04, 0.04, 0.04).speed(2).delays
+    assert_equal [Rational(4, 150)] * 2, animation.call(0.02, 0.02, 0.02, 0.02).speed(1.5).delays
+    assert_equal [Rational(13, 200)], animation.call(0.1, 0.03).speed(2).delays
+    assert_equal [Rational(1, 100)] * 2, animation.call(0.005, 0.005).speed(0.5).delays
+  end
+
+  def test_resize_keeps_at_least_one_pixel_and_refuses_frames_of_other_sizes
+    animation = ->(*sizes) { Flipbook::Animation.new(frames: sizes.map { |size| Tessel::Image.new(*size, fill: "red") }, delays: sizes.map { 1 }, loop: true) }
+    [[{ width: 10 }, [1000, 3], [10, 1]], [{ height: 10 }, [3, 1000], [1, 10]]].each do |side, size, expected|
+      assert_equal expected, animation.call(size).resize(**side).frames.first.then { |frame| [frame.width, frame.height] }
+    end
+    [[4, 5], [5, 4]].each { |other| assert_equal "frame dimensions must match", assert_raise(ArgumentError) { animation.call([4, 4], other).resize(width: 2) }.message }
+    Dir.mktmpdir do |directory|
+      paths = [[40, 40], [1000, 3]].each_with_index.map { |size, index| Tessel::Image.new(*size, fill: "red").write(File.join(directory, "#{index}.png")) && File.join(directory, "#{index}.png") }
+      padded = Flipbook.read_images(paths, fps: 1, pad: "white").frames.last
+      assert_equal 40, 40.times.sum { |y| 40.times.count { |x| padded[x, y] == [255, 0, 0, 255] } }
+    end
+  end
+
+  def test_resize_keeps_hard_edges_where_at_least_half_of_a_pixel_is_covered
+    half = lambda do |opaque, width|
+      image = Tessel::Image.new(width, 1).fill_rect(0, 0, opaque, 1, [9, 8, 7, 255])
+      Flipbook::Animation.new(frames: [image], delays: [1], loop: true).resize(width: 1).frames.first[0, 0]
+    end
+    assert_equal [9, 8, 7, 255], half.call(1, 2)
+    assert_equal [0, 0, 0, 0], half.call(128, 257)
+    assert_equal [9, 8, 7, 255], half.call(129, 257)
+  end
+
+  def test_photos_read_at_a_part_of_their_size_stay_as_sharp
+    random = Random.new(5)
+    photo = Tessel::Image.new(32, 24)
+    768.times { |index| photo[index % 32, index / 32] = [random.rand(256)] * 3 + [255] }
+    photo = Flipbook::Animation.new(frames: [photo], delays: [1], loop: true).resize(width: 256, height: 192).frames.first
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "a.jpg")
+      photo.write(path, quality: 95)
+      small = Flipbook.read_images([path], fps: 1, width: 32).frames.first
+      exact = Flipbook::Animation.new(frames: [Tessel.read(path)], delays: [1], loop: true).resize(width: 32).frames.first
+      assert_operator channel_differences(small, exact).max, :<=, 3
+    end
   end
 
   def test_resize_averages_the_area_of_each_new_pixel
@@ -977,6 +1151,23 @@ class FlipbookTest < Test::Unit::TestCase
   def test_centiseconds_carry_the_remainder_to_the_next_frame
     assert_equal [3, 3, 4, 3], Flipbook::Timing.centiseconds([Rational(1, 30)] * 4)
     assert_equal [0, 1, 0, 1, 25], Flipbook::Timing.centiseconds([0.005, 0.005, 0.005, 0.005, 0.25])
+    assert_equal [1000, 12_345], Flipbook::Timing.centiseconds([10, 123.45])
+  end
+
+  def test_only_gifs_faster_than_viewers_play_them_give_a_warning
+    warnings = lambda do |name, **options|
+      Dir.mktmpdir do |directory|
+        messages = []
+        Flipbook::Timing.define_singleton_method(:warn) { |message| messages << message }
+        Flipbook.write(File.join(directory, name), [solid([255, 0, 0, 255])], **options)
+        messages
+      ensure
+        Flipbook::Timing.singleton_class.remove_method(:warn)
+      end
+    end
+    assert_equal ["Flipbook: delays below 1/50 second may be clamped by GIF viewers"], warnings.call("a.gif", fps: 51)
+    assert_empty warnings.call("a.gif", fps: 50)
+    assert_empty warnings.call("a.png", fps: 51)
   end
 
   def test_write_explains_wrong_arguments
@@ -1133,6 +1324,7 @@ class FlipbookTest < Test::Unit::TestCase
 
   def test_timing_rejects_invalid_delays
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, fps: 0) }
+    [0, -1, 1.5].each { |count| assert_raise(ArgumentError) { Flipbook::Timing.delays(count, fps: 10) } }
     assert_raise(ArgumentError) { Flipbook::Timing.delays(2, delay: [0.1]) }
     [{ fps: Float::INFINITY }, { delay: Float::NAN }].each do |timing|
       assert_equal "delay and fps must be finite", assert_raise(ArgumentError) { Flipbook::Timing.delays(1, **timing) }.message

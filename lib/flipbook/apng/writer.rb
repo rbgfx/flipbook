@@ -114,7 +114,6 @@ module Flipbook
         end
 
         denominator = [65_535, (65_535 / delay).floor].min
-        denominator = 65_535 if denominator < 1
         numerator = (delay * denominator).round.clamp(1, 65_535)
         [numerator, denominator]
       end

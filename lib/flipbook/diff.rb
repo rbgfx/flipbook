@@ -6,13 +6,6 @@ module Flipbook
 
     # Returns the smallest changed rectangle, or nil when the images match.
     def bounds(previous, current)
-      unless previous.is_a?(Tessel::Image) && current.is_a?(Tessel::Image)
-        raise TypeError, "frames must be Tessel::Image values"
-      end
-      unless previous.width == current.width && previous.height == current.height
-        raise ArgumentError, "frame dimensions must match"
-      end
-
       before = previous.bytes
       after = current.bytes
       row_size = current.width * 4
