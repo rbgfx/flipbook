@@ -836,6 +836,209 @@ class FlipbookTest < Test::Unit::TestCase
     end
   end
 
+  def test_apng_frames_hold_exactly_the_pixels_that_changed
+    random = Random.new(4)
+    frames = [Tessel::Image.from_rgba(13, 9, Array.new(117) { random.bytes(3) + "\xFF".b }.join)]
+    40.times do |index|
+      frames << frames.last.dup
+      random.rand(4).times { frames.last[random.rand(13), random.rand(9)] = [*random.bytes(3).bytes, index % 5 == 4 ? 90 : 255] }
+    end
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "changes.png")
+      Flipbook.write(path, frames, fps: 10)
+      chunks = png_chunks(File.binread(path))
+      controls = chunks.filter_map { |type, data| data.unpack("x4N4x4C2") if type == "fcTL" }.drop(1)
+      parts = chunks.filter_map { |type, data| data.byteslice(4..) if type == "fdAT" }
+
+      frames.each_cons(2).zip(controls, parts) do |(before, after), (width, height, left, top, disposal, blend), data|
+        changed = (0...9).to_a.product((0...13).to_a).select { |y, x| before[x, y] != after[x, y] }
+        rows, columns = changed.empty? ? [[0, 0], [0, 0]] : changed.transpose.map(&:minmax)
+        assert_equal [columns[0], rows[0], columns[1] - columns[0] + 1, rows[1] - rows[0] + 1], [left, top, width, height]
+        area = (top...(top + height)).to_a.product((left...(left + width)).to_a)
+        opaque = area.all? { |y, x| after[x, y][3] == 255 }
+        assert_equal [0, opaque ? 1 : 0], [disposal, blend]
+        colors = area.map { |y, x| opaque && !changed.include?([y, x]) ? [0, 0, 0, 0] : after[x, y] }
+        png = Tessel::SIGNATURE.dup
+        [["IHDR", [width, height, 8, 6, 0, 0, 0].pack("N2C5")], ["IDAT", data], ["IEND", ""]].each { |type, body| Tessel::PNG::Chunk.write(png, type, body) }
+        assert_equal colors.flatten, Tessel.decode(png).bytes.bytes
+      end
+      assert_equal frames.map(&:bytes), Flipbook.read(path).map(&:bytes)
+    end
+  end
+
+  def test_fuzz_compares_each_channel_with_the_last_written_color
+    random = Random.new(6)
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "fuzz.png")
+      [1, 7, 200, 254].each do |fuzz|
+        frames = [Array.new(45) { [*Array.new(3) { [0, 255, random.rand(256)].sample(random:) }, 255] }]
+        5.times do
+          frames << frames.last.map do |*color, alpha|
+            [*color.map { |channel| (channel + ([0, 0, fuzz - 1, fuzz, fuzz, fuzz + 1].sample(random:) * [1, -1].sample(random:))).clamp(0, 255) }, [alpha, alpha, alpha, 254].sample(random:)]
+          end
+        end
+        written = frames.drop(1).each_with_object([frames.first]) do |frame, result|
+          result << frame.zip(result.last).map { |now, before| now[3] == before[3] && now.zip(before).all? { |one, other| (one - other).abs <= fuzz } ? before : now }
+        end
+        Flipbook.write(path, frames.map { |frame| Tessel::Image.from_rgba(9, 5, frame.flatten.pack("C*")) }, fps: 10, fuzz:)
+        assert_equal written, Flipbook.read(path).map { |frame| frame.bytes.bytes.each_slice(4).to_a }
+      end
+    end
+  end
+
+  def test_resize_agrees_with_exact_fractions
+    random = Random.new(7)
+    # The share of each source pixel that lies under a target pixel.
+    shares = lambda do |source, target|
+      Array.new(target) { |index| (0...source).to_h { |place| [place, [Rational((index + 1) * source, target), place + 1].min - [Rational(index * source, target), place].max] }.select { |_, share| share.positive? } }
+    end
+    [[0, 0, 255], [0, 1, 80, 200, 255]].each do |alphas|
+      image = Tessel::Image.from_rgba(13, 7, Array.new(91) { [*random.bytes(3).bytes, alphas.sample(random:)] }.flatten.pack("C*"))
+      [[5, 3], [4, 11], [20, 9], [13, 2], [1, 1]].each do |width, height|
+        expected = shares.(7, height).product(shares.(13, width)).map do |rows, columns|
+          parts = rows.to_a.product(columns.to_a).map { |(y, down), (x, across)| [image[x, y], down * across] }
+          weight = parts.sum { |pixel, share| pixel[3] * share }
+          alpha = ((weight * width * height / 91) + 1/2r).floor
+          alpha = alpha < 128 ? 0 : 255 if alphas.length == 3
+          next [0, 0, 0, 0] if alpha.zero?
+
+          [*Array.new(3) { |channel| ((parts.sum { |pixel, share| pixel[channel] * pixel[3] * share } / weight) + 1/2r).floor }, alpha]
+        end
+        resized = Flipbook::Animation.new(frames: [image], delays: [1], loop: true).resize(width:, height:).frames.first
+        assert_equal expected, resized.bytes.bytes.each_slice(4).to_a, "#{width}x#{height}"
+      end
+    end
+  end
+
+  def test_gif_reader_reads_interlaced_frames_with_their_own_colors
+    random = Random.new(8)
+    # Extensions with a comment and with plain text, which are no part of the picture.
+    extensions = "!\xFE\x03abc\0!\x01\x0C".b + ("\1" * 12) + "\x02hi\0"
+    [1, 2, 3, 5, 8, 9, 17, 18].each do |height|
+      colors = Array.new(8) { random.bytes(3).bytes }
+      rows = Array.new(height) { Array.new(3) { random.rand(8) } }
+      order = [[0, 8], [4, 8], [2, 4], [1, 2]].flat_map { |start, step| start.step(height - 1, step).to_a }
+      [[0x40, order], [0, rows.each_index.to_a]].each do |flag, places|
+        data = Flipbook::GIF::LZW.encode(rows.values_at(*places).flatten.pack("C*"), 3)
+        gif = "GIF87a".b + [5, height + 3, 0, 0, 0].pack("v2C3") + extensions + "," + [1, 2, 3, height, 0x80 | flag | 2].pack("v4C") + colors.flatten.pack("C*") + "\x03" + data + ";"
+        frame, = Flipbook::GIF::Reader.new(gif).read
+
+        expected = Tessel::Image.new(5, height + 3)
+        rows.each_with_index { |row, y| row.each_with_index { |index, x| expected[x + 1, y + 2] = [*colors[index], 255] } }
+        assert_equal [5, height + 3, expected.bytes], [frame.width, frame.height, frame.bytes]
+      end
+    end
+  end
+
+  def test_info_describes_recordings_that_are_too_long_to_read
+    frame = [0, 0, 0, 0, [[255, 0, 0, 255]]]
+    gif = "GIF89a".b + [1000, 1001, 0x80, 0, 0].pack("v2C3") + ("\0" * 6) + ((",".b + [0, 0, 1, 1, 0].pack("v4C") + "\x02" + Flipbook::GIF::LZW.encode("\0", 2)) * 101) + ";"
+    Dir.mktmpdir do |directory|
+      { "long.png" => apng(1000, 1001, [frame] * 101), "long.gif" => gif }.each do |name, bytes|
+        path = File.join(directory, name)
+        File.binwrite(path, bytes)
+        assert_equal({ width: 1000, height: 1001, frames: 101 }, Flipbook.info(path).slice(:width, :height, :frames))
+      end
+      assert_match(/max_total_pixels/, assert_raise(Flipbook::Error) { Flipbook.read(File.join(directory, "long.png")) }.message)
+    end
+  end
+
+  def test_gifs_have_at_most_the_number_of_colors_asked_for
+    image = Tessel::Image.from_rgba(32, 32, Array.new(1024) { |index| [index % 256, index / 4, 90, 255] }.flatten.pack("C*"))
+    clear = image.dup.fill_rect(0, 0, 4, 4, [0, 0, 0, 0], blend: :copy)
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "colors.gif")
+      # Each case has the number of opaque colors that can remain, as one entry stands for unchanged or clear pixels.
+      [[[image], 4, 4], [[image, image.dup.fill_rect(0, 0, 9, 9, "#ffffff")], 4, 4], [[clear], 4, 3], [[image], 256, 256], [[image, clear], 256, 255], [[clear], 2, 1]].each do |frames, colors, most|
+        { global: frames, per_frame: frames.each }.each do |palette, source|
+          Flipbook.write(path, source, fps: 10, colors:, palette:)
+          written = Flipbook.read(path)
+          written = written.first(1) if palette == :per_frame
+          counts = written.map { |frame| frame.bytes.unpack("N*").uniq.count { |pixel| pixel != 0 } }
+          limit = palette == :global ? most : [colors - 1, 1].max
+          assert_operator counts.max, :<=, limit
+          assert_operator counts.max, :>=, limit / 2.0
+        end
+      end
+    end
+  end
+
+  def test_delays_become_the_closest_fractions_of_an_apng
+    { Rational(1, 30) => [1, 30], 65_535 => [65_535, 1], Rational(1, 100_000) => [1, 65_535], Rational(1, 1_000_000) => [1, 65_535],
+      Rational(12_345, 100_003) => [8090, 65_535], 1.5000001 => [65_534, 43_689], 65_534.7 => [65_535, 1], Rational(65_535, 65_536) => [65_534, 65_535] }.each do |delay, fraction|
+      io = StringIO.new("".b)
+      writer = Flipbook::APNG::Writer.new(io, width: 2, height: 1)
+      writer.add(solid([255, 0, 0, 255]), delay:)
+      writer.close
+      assert_equal fraction, png_chunks(io.string).to_h.fetch("fcTL").unpack("x20n2"), delay.inspect
+    end
+  end
+
+  def test_centiseconds_carry_the_remainder_to_the_next_frame
+    assert_equal [3, 3, 4, 3], Flipbook::Timing.centiseconds([Rational(1, 30)] * 4)
+    assert_equal [0, 1, 0, 1, 25], Flipbook::Timing.centiseconds([0.005, 0.005, 0.005, 0.005, 0.25])
+  end
+
+  def test_write_explains_wrong_arguments
+    image = solid([255, 0, 0, 255])
+    clear = solid([0, 0, 0, 0])
+    colors = Array.new(256) { |index| [index, 0, 0] }
+    {
+      ["a.webp", [image], {}] => "output path must end in .gif, .png, or .apng",
+      ["a.gif", [], {}] => "at least one frame is required",
+      ["a.gif", [image, Tessel::Image.new(2, 2)], {}] => "frame dimensions must match",
+      ["a.gif", [image, Tessel::Image.new(3, 1)], {}] => "frame dimensions must match",
+      ["a.gif", [clear], { palette: colors }] => "palette needs one free entry for transparency",
+      ["a.gif", [image], { palette: :best }] => "palette must be :global, :per_frame, or an RGB array",
+      ["a.gif", [image].each, { palette: :best }] => "palette must be :global, :per_frame, or an RGB array",
+      ["a.gif", [image], { palette: [] }] => "palette must contain 1 to 256 colors",
+      ["a.gif", [image], { colors: 257 }] => "colors must be between 2 and 256",
+      ["a.gif", [image], { colors: 2.5 }] => "colors must be between 2 and 256",
+      ["a.gif", [image], { dither: :wavy }] => "unknown dither: wavy; use none, ordered, or floyd_steinberg",
+      ["a.gif", [image], { loop: 65_536 }] => "loop must be true, false, or an integer from 0 to 65535",
+      ["a.png", [image], { loop: 1 << 32 }] => "loop must be true, false, or an integer from 0 to 4294967295",
+      ["a.gif", [image], { fps: nil, delay: 655.36 }] => "GIF frame delays cannot exceed 655.35 seconds",
+      ["a.png", [image], { fps: nil, delay: 65_535.1 }] => "APNG frame delay cannot exceed 65535 seconds",
+      ["a.gif", [image], { fps: nil }] => "fps or delay is required",
+      ["a.gif", [image], { delay: 1 }] => "provide fps or delay, not both",
+      ["a.gif", [image], { fps: nil, delay: 0 }] => "delay must be positive"
+    }.each do |(path, frames, options), message|
+      assert_equal message, assert_raise(ArgumentError) { Flipbook.write(path, frames, fps: 10, **options) }.message
+    end
+    [[256, 0, 0], [0, -1, 0], [0, 0], [0, 0, 0, 0], [0.5, 0, 0], 7].each do |color|
+      assert_equal "palette colors must be RGB triples", assert_raise(TypeError) { Flipbook.write("a.gif", [image], fps: 10, palette: [color]) }.message
+    end
+    %w[a.gif a.png].each { |path| assert_raise(TypeError) { Flipbook.write(path, [image], fps: 10, optimize: 1) } }
+    assert_raise(TypeError) { Flipbook.write("a.gif", [image], fps: "10") }
+    assert_false File.exist?("a.gif")
+  end
+
+  def test_writers_explain_wrong_arguments
+    image = solid([255, 0, 0, 255])
+    new_writer = ->(kind, **options) { kind.new(StringIO.new("".b), **{ width: 2, height: 1, **options }) }
+    [[Flipbook::GIF::Writer, 65_535], [Flipbook::APNG::Writer, 2_147_483_647]].each do |kind, largest|
+      [{ width: 0 }, { height: 0 }, { width: largest + 1 }, { height: largest + 1 }].each do |size|
+        assert_match(/between 1 and #{largest}/, assert_raise(ArgumentError) { new_writer.(kind, **size) }.message)
+      end
+      assert_nothing_raised { new_writer.(kind, width: largest, height: largest) }
+
+      writer = new_writer.(kind)
+      assert_match(/no frames/, assert_raise(Flipbook::Error) { writer.close }.message)
+      assert_same writer, writer.add(image, delay: 1)
+      assert_raise(TypeError) { writer.add(:image, delay: 1) }
+      [[3, 1], [2, 2]].each { |size| assert_raise(ArgumentError) { writer.add(Tessel::Image.new(*size), delay: 1) } }
+      writer.close
+      assert_nothing_raised { writer.close }
+      assert_raise(IOError) { writer.add(image, delay: 1) }
+    end
+    red = [[255, 0, 0]]
+    { { transparent_index: 0 } => "transparent_index is only valid with a global palette", { palette: red * 3, transparent_index: 1 } => "transparent_index must be the last palette entry",
+      { palette: red, transparent_index: 0 } => "global palette must include opaque and transparent colors" }.each do |options, message|
+      assert_equal message, assert_raise(ArgumentError) { new_writer.(Flipbook::GIF::Writer, **options) }.message
+    end
+    assert_raise(TypeError) { new_writer.(Flipbook::GIF::Writer, palette: "red") }
+  end
+
   def test_command_edits_and_describes_animations
     Dir.mktmpdir do |directory|
       input = File.join(directory, "input.gif")
