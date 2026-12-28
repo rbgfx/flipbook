@@ -89,8 +89,6 @@ module Flipbook
             count = data.unpack1("v", offset: 12)
             @loop_setting = count.zero? || count
           end
-        when 0x01
-          skip_sub_blocks # fixed plain-text header and text data are both sub-blocks
         else
           skip_sub_blocks
         end

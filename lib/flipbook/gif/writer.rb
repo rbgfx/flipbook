@@ -29,20 +29,17 @@ module Flipbook
         @rounded_delay = 0
         @closed = false
         @warned_short_delay = false
-        @frame_count = 0
         @pending_frame = nil
         @canvas_cleared = false
         @palette_mode = palette
         if palette == :per_frame
           raise ArgumentError, "transparent_index is only valid with a global palette" unless transparent_index.nil?
           @global_palette = nil
-          @global_transparent_index = 0
         else
           raise TypeError, "palette must be :per_frame or an RGB array" unless palette.is_a?(Array)
           @global_palette = validate_palette(palette)
           if transparent_index
             raise ArgumentError, "transparent_index must be the last palette entry" unless transparent_index == @global_palette.length - 1
-            raise ArgumentError, "transparent_index is out of range" unless transparent_index.between?(0, @global_palette.length - 1)
             raise ArgumentError, "global palette must include opaque and transparent colors" if @global_palette.length < 2
           end
           @global_transparent_index = transparent_index
@@ -84,14 +81,13 @@ module Flipbook
         @pending_frame = { part:, delay: frame_delay, rectangle:, transparent: transparent_pixels }
         @elapsed = elapsed
         @rounded_delay = target_delay
-        @frame_count += 1
         @previous_image = image
         self
       end
 
       def close
         return if @closed
-        raise Error, "GIF contains no frames" if @frame_count.zero?
+        raise Error, "GIF contains no frames" unless @pending_frame
 
         write_pending(@pending_frame[:transparent] ? 2 : 1)
         finish_queue
@@ -183,7 +179,7 @@ module Flipbook
       end
 
       def table_size(count)
-        bits = [[(count - 1).bit_length, 1].max, 8].min
+        bits = [(count - 1).bit_length, 1].max
         [bits, 1 << bits]
       end
 

@@ -88,7 +88,7 @@ module Flipbook
         offset = Tessel::SIGNATURE.bytesize
         type = nil
         until type == "IEND"
-          length = @bytes.unpack1("N", offset:) if offset + 12 <= @bytes.bytesize
+          length = @bytes.unpack1("N", offset:)
           raise Error, "truncated APNG data" unless length && offset + 12 + length <= @bytes.bytesize
 
           type = @bytes.byteslice(offset + 4, 4)

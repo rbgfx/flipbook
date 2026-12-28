@@ -11,6 +11,7 @@ class FlipbookTest < Test::Unit::TestCase
     bytes = Random.new(1).bytes(20_000)
 
     encoded = Flipbook::GIF::LZW.encode(bytes, 8)
+    assert_equal 255, encoded.getbyte(0)
     assert_equal bytes, Flipbook::GIF::LZW.decode(unwrap_sub_blocks(encoded), 8, bytes.bytesize)
     assert_equal bytes, decode_lzw(unwrap_sub_blocks(encoded), 8, expected_size: bytes.bytesize)
   end
@@ -26,6 +27,14 @@ class FlipbookTest < Test::Unit::TestCase
       end
     end
     [1, 9].each { |size| assert_raise(ArgumentError) { Flipbook::GIF::LZW.encode("\0", size) } }
+  end
+
+  def test_gif_lzw_repeats_patterns_across_dictionaries
+    random = Random.new(3)
+    bytes = Array.new(1200) { random.bytes(random.rand(1..3)) * random.rand(1..800) }.join
+    encoded = Flipbook::GIF::LZW.encode(bytes, 8)
+    assert_operator encoded.bytesize * 8, :<, bytes.bytesize
+    assert_equal bytes, Flipbook::GIF::LZW.decode(unwrap_sub_blocks(encoded), 8, bytes.bytesize)
   end
 
   def test_info_tells_the_same_as_the_decoded_animation
@@ -477,8 +486,8 @@ class FlipbookTest < Test::Unit::TestCase
 
   def test_gif_reader_accepts_small_faults
     # With a code size of 7, each code is one byte: clear, the pixels 1, 2, 3, and 1, and the end.
-    read = lambda do |frame: [0, 0, 2, 2], disposal: 0, size: 7, data: [128, 1, 2, 3, 1, 129].pack("C*")|
-      control = [0x21, 0xf9, 4, disposal << 2, 10, 0, 0].pack("C4vC2")
+    read = lambda do |frame: [0, 0, 2, 2], disposal: 0, flags: 0, transparent: 0, size: 7, data: [128, 1, 2, 3, 1, 129].pack("C*")|
+      control = [0x21, 0xf9, 4, disposal << 2 | flags, 10, transparent, 0].pack("C4vC2")
       palette = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255].pack("C*")
       blocks = [0x2c, *frame, 0, size, data.bytesize].pack("Cv4C3") + data + "\0"
       Flipbook::GIF::Reader.new("GIF89a".b + [2, 2, 0x81, 0, 0].pack("v2C3") + palette + (control + blocks) * 2 + ";").read
@@ -490,6 +499,19 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [clear, red, clear, blue], colors.call(read.call(frame: [1, 0, 2, 2]).last)
     assert_equal [clear] * 4, colors.call(read.call(frame: [5, 5, 2, 2]).last)
     assert_equal [red, green, clear, clear], colors.call(read.call(frame: [0, 0, 2, 1]).last)
+    # After its time, a frame is replaced by transparent pixels or by what was there before, or it stays.
+    whole, part = [[0, 0, 2, 2], [1, 2, 3, 1]], [[0, 0, 1, 1], [3]]
+    shown = lambda do |disposal|
+      blocks = [[whole, 0], [part, disposal], [[[1, 1, 1, 1], [2]], 0]].map { |(place, indices), method| [0x21, 0xf9, 4, method << 2, 10, 0, 0, 0x2c, *place, 0].pack("C4vC2Cv4C") + "\x02" + Flipbook::GIF::LZW.encode(indices.pack("C*"), 2) }
+      Flipbook::GIF::Reader.new("GIF89a".b + [2, 2, 0x81, 0, 0].pack("v2C3") + [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255].pack("C*") + blocks.join + ";").read.last
+    end
+    { 0 => blue, 1 => blue, 2 => clear, 3 => red, 4 => red, 5 => blue, 6 => blue, 7 => blue }.each { |disposal, color| assert_equal [color, green, blue, green], colors.call(shown.call(disposal)), disposal.to_s }
+    [[5, 0], [0, 5]].each { |x, y| assert_equal [clear] * 4, colors.call(read.call(frame: [x, y, 2, 2]).last) }
+    # The parts outside of the canvas may have transparent pixels.
+    assert_equal [clear, clear, clear, red], colors.call(read.call(frame: [1, 1, 2, 2], flags: 1).last)
+    assert_equal [clear, clear, clear, blue], colors.call(read.call(frame: [1, 0, 2, 2], flags: 1, transparent: 1).last)
+    assert_equal [red, clear, clear, clear], colors.call(read.call(frame: [0, 0, 2, 1], flags: 1, transparent: 2).last)
+    [[5, 0], [0, 5]].each { |x, y| assert_equal [clear] * 4, colors.call(read.call(frame: [x, y, 2, 2], flags: 1).last) }
     [4, 5, 7].each { |disposal| assert_equal [red, green, blue, red], colors.call(read.call(disposal: disposal).last) }
     # The codes have 12 bits: clear, 1, 2, 3, 1, and the end.
     codes = [2048, 1, 2, 3, 1, 2049].each_with_index.sum { |code, index| code << (index * 12) }
@@ -497,6 +519,142 @@ class FlipbookTest < Test::Unit::TestCase
     assert_raise(Flipbook::Error) { read.call(size: 11, data: [2048 | 300 << 12].pack("V")) }
     assert_raise(Flipbook::Error) { read.call(frame: [0, 0, 2, 3]) }
     assert_raise(Flipbook::Error) { read.call(frame: [0, 0, 60_000, 60_000]) }
+  end
+
+  def test_gif_reader_names_the_fault_of_a_file
+    header = ->(width: 1, height: 1, flags: 0x80, signature: "GIF89a") { signature.b + [width, height, flags, 0, 0].pack("v2C3") + ("\0" * (flags < 0x80 ? 0 : 6)) }
+    # With a code size of 2, a code has three bits. 4 clears the dictionary, and 5 ends the data.
+    codes = ->(*numbers) { numbers.each_with_index.sum { |code, index| code << (index * 3) }.digits(256).pack("C*").then { |data| data.bytesize.chr + data + "\0" }.b }
+    frame = ->(width: 1, height: 1, size: 2, data: codes.(4, 0, 5)) { ",".b + [0, 0, width, height, 0, size].pack("v4C2") + data }
+    whole = header.() + frame.() + ";"
+    assert_equal 1, Flipbook::GIF::Reader.new(whole).read.length
+    # Some files begin without clearing the dictionary, use a code size of 1, or leave the end out.
+    [frame.(width: 3, data: codes.(0, 6, 5)), frame.(width: 3, size: 1, data: "\x02\x02\x03\0".b), frame.(width: 3, size: 7, data: "\x04\x80\0\0\0\0".b)].each do |blocks|
+      assert_equal [0x000000ff] * 3, Flipbook::GIF::Reader.new(header.(width: 3) + blocks + ";").read.first.bytes.unpack("N*")
+    end
+    {
+      header.(signature: "GIF88a") + frame.() + ";" => "invalid GIF signature",
+      header.(width: 0) + frame.() + ";" => "invalid GIF dimensions",
+      header.(height: 0) + frame.() + ";" => "invalid GIF dimensions",
+      header.() + "!\xF9\x05\0\0\0\0\0".b + frame.() + ";" => "invalid GIF graphic control extension",
+      header.() + "!\xF9\x04\0\0\0\0\x01".b + frame.() + ";" => "invalid GIF graphic control terminator",
+      header.() + frame.(width: 0) + ";" => "invalid GIF image dimensions",
+      header.() + frame.(height: 0) + ";" => "invalid GIF image dimensions",
+      header.(flags: 1) + frame.() + ";" => "GIF frame has no color table",
+      header.() + frame.(size: 0) + ";" => "invalid GIF LZW code size",
+      header.() + frame.(size: 12) + ";" => "invalid GIF LZW code size",
+      header.() + frame.(data: codes.(4, 2, 5)) + ";" => "GIF palette index is out of range",
+      header.() + frame.(data: codes.(4, 5)) + ";" => "truncated GIF LZW data",
+      header.() + frame.(data: "\0".b) + ";" => "truncated GIF LZW data",
+      header.() + frame.(data: codes.(4, 6)) + ";" => "invalid GIF LZW code",
+      header.() + frame.(data: codes.(4, 7)) + ";" => "invalid GIF LZW code",
+      header.() + ";" => "GIF contains no frames",
+      header.() + "*" => "invalid GIF block marker 0x2a",
+      whole.chop => "truncated GIF data"
+    }.each do |bytes, message|
+      assert_equal message, assert_raise(Flipbook::Error, message) { Flipbook::GIF::Reader.new(bytes).read }.message
+    end
+  end
+
+  def test_gif_reader_reads_loop_counts_and_keeps_its_limits
+    data = "\x02".b + Flipbook::GIF::LZW.encode("\1", 2)
+    # The lowest bits of the flags tell the size of a palette only when there is one.
+    local = ",".b + [1, 1, 1, 1, 0x80].pack("v4C") + [0, 0, 0, 1, 2, 3].pack("C*") + data
+    global = ",".b + [1, 1, 1, 1, 1].pack("v4C") + data
+    info = ->(extension) { Flipbook::GIF::Reader.new("GIF89a".b + [2, 2, 1, 0, 0].pack("v2C3") + extension.b + local + ";").info[:loop] }
+    assert_equal [0.1, 0.02], [local, "!\xF9\x04\0\x02\0\0\0".b + local].map { |frame| Flipbook::GIF::Reader.new("GIF89a".b + [2, 2, 1, 0, 0].pack("v2C3") + frame + ";").info[:duration].to_f }
+    # A control block counts for one frame.
+    assert_equal [0.02, 0.1], Flipbook::GIF::Reader.new("GIF89a".b + [2, 2, 1, 0, 0].pack("v2C3") + "!\xF9\x04\0\x02\0\0\0".b + (local * 2) + ";").tap(&:read).delays.map(&:to_f)
+    { "NETSCAPE2.0\x03\x01\x05\0" => 5, "NETSCAPE2.0\x03\x01\0\x01" => 256, "NETSCAPE2.0\x03\x01\0\0" => true, "NETSCAPE2.0\x03\x02\x05\0" => false,
+      "NETSCAPE2.0\x02\x01\x05" => false, "ANIMEXTS1.0\x03\x01\x05\0" => false }.each do |content, expected|
+      assert_equal expected, info.("!\xFF\x0B".b + content.b + "\0"), content
+    end
+
+    gif = "GIF89a".b + [2, 2, 0x80, 0, 0].pack("v2C3") + [9, 9, 9, 7, 8, 9].pack("C*") + local + global + ";"
+    read = ->(**limits) { Flipbook::GIF::Reader.new(gif, **limits).read.map { |image| image[1, 1] } }
+    assert_equal [[1, 2, 3, 255], [7, 8, 9, 255]], read.(max_pixels: 4, max_frames: 2, max_total_pixels: 8)
+    { max_pixels: 3, max_frames: 1, max_total_pixels: 7 }.each do |name, limit|
+      assert_raise(Flipbook::Error, name.to_s) { read.(name => limit) }
+      assert_equal "limits must be positive", assert_raise(ArgumentError) { read.(name => 0) }.message
+    end
+  end
+
+  def test_gif_writer_writes_exactly_these_bytes
+    red, blue, clear = [255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]
+    image = ->(*colors) { Tessel::Image.from_rgba(colors.length, 1, colors.flatten.pack("C*")) }
+    write = lambda do |frames, **options|
+      io = StringIO.new("".b)
+      writer = Flipbook::GIF::Writer.new(io, width: 3, height: 1, dither: :none, **options)
+      frames.each { |frame| writer.add(frame, delay: 0.1) }
+      writer.close
+      io.string
+    end
+    # The parts of each frame: how it is replaced and whether it has a transparent color, that color, its place, and its pixels.
+    frame = ->(control, index, left, width, flags, palette, pixels) { "!\xF9\x04".b + [control, 10, index, 0].pack("CvC2") + "," + [left, 0, width, 1, flags].pack("v4C") + palette.pack("C*") + "\x02" + Flipbook::GIF::LZW.encode(pixels.pack("C*"), 2) }
+    palette = [255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0]
+    frames = [image.(red, red, blue), image.(blue, red, red), image.(blue, clear, red), image.(blue, red, red)]
+    global = "GIF89a".b + [3, 1, 0xF1, 2, 0].pack("v2C3") + palette.pack("C*") + "!\xFF\x0BNETSCAPE2.0\x03\x01\x05\0\0".b +
+             frame.(1 << 2, 0, 0, 3, 0, [], [0, 0, 1]) + frame.(2 << 2 | 1, 2, 0, 3, 0, [], [1, 2, 0]) + frame.(2 << 2 | 1, 2, 0, 3, 0, [], [1, 2, 0]) + frame.(1 << 2, 0, 0, 3, 0, [], [1, 0, 0]) + ";"
+    last = frame.(2 << 2 | 1, 2, 0, 3, 0, [], [1, 2, 0]) + ";"
+    assert_equal last, write.(frames.first(3), palette: palette.each_slice(3).first(3), transparent_index: 2).byteslice(-last.bytesize..)
+    # A frame that clears its area names the transparent color, even when it has no such pixel.
+    first = frame.(2 << 2 | 1, 2, 0, 3, 0, [], [0, 0, 1])
+    assert_equal first, write.([frames[0], frames[2]], palette: palette.each_slice(3).first(3), transparent_index: 2, loop: false).byteslice(25, first.bytesize)
+    assert_equal global, write.(frames, palette: palette.each_slice(3).first(3), transparent_index: 2, loop: 5)
+    assert_equal frames.map(&:bytes), Flipbook::GIF::Reader.new(global).read.map(&:bytes)
+
+    local = "GIF89a".b + [3, 1, 0xF0, 0, 0].pack("v2C3") + ("\0" * 6) +
+            frame.(1 << 2, 0, 0, 3, 0x80, [0, 0, 0, 255, 0, 0], [1, 1, 1]) + frame.(1 << 2, 0, 1, 1, 0x80, [0, 0, 0, 0, 0, 255], [1]) + frame.(1 << 2 | 1, 0, 0, 1, 0x80, [0, 0, 0, 0, 0, 0], [0]) + ";"
+    still = image.(red, blue, red)
+    assert_equal local, write.([image.(red, red, red), still, still], loop: false)
+    # Without a free color, a frame repeats all pixels of its rectangle.
+    last = frame.(1 << 2, 0, 0, 3, 0, [], [1, 1, 1]) + ";"
+    assert_equal last, write.([still, image.(blue, blue, blue)], palette: palette.each_slice(3).first(2)).byteslice(-last.bytesize..)
+  end
+
+  def test_gif_writer_takes_long_delays_and_warns_once_about_short_ones
+    messages = lambda do |*delays|
+      writer = Flipbook::GIF::Writer.new(StringIO.new("".b), width: 2, height: 1)
+      written = []
+      writer.define_singleton_method(:warn) { |message| written << message }
+      delays.each { |delay| writer.add(solid([255, 0, 0, 255]), delay:) }
+      written
+    end
+    assert_empty messages.(655.35, Rational(1, 50))
+    assert_equal ["Flipbook: delays below 1/50 second may be clamped by GIF viewers"], messages.(0.1, 0.01, 0.1, 0.01)
+  end
+
+  def test_gif_frames_with_few_colors_keep_them
+    three = Tessel::Image.from_rgba(3, 1, [250, 0, 0, 255, 200, 0, 0, 255, 0, 0, 99, 255].pack("C*"))
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "few.gif")
+      [:global, :per_frame].each do |palette|
+        Flipbook.write(path, [three], fps: 10, colors: 4, palette:)
+        assert_equal three.bytes, Flipbook.read(path).first.bytes
+        Flipbook.write(path, [three.crop(1, 0, 2, 1)], fps: 10, colors: 3, palette:)
+        assert_equal three.crop(1, 0, 2, 1).bytes, Flipbook.read(path).first.bytes
+      end
+    end
+  end
+
+  def test_gif_palettes_get_a_transparent_entry_only_when_they_need_it
+    image = Tessel::Image.from_rgba(16, 16, Array.new(256) { |index| [index, 255 - index, 90, 255] }.flatten.pack("C*"))
+    other = image.dup.fill_rect(0, 0, 1, 1, "#ffffff")
+    clear = image.dup.fill_rect(0, 0, 1, 1, [0, 0, 0, 0], blend: :copy)
+    colors = Array.new(256) { |index| [index, 1, 2] }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "entries.gif")
+      # Each case has the number of entries, and the index of the transparent one.
+      [[[image], {}, 256, 0], [[image, other], {}, 256, 255], [[image, other], { optimize: false }, 256, 0], [[image, other], { colors: 4 }, 8, 4], [[image, clear], { colors: 4 }, 4, 3],
+       [[image], { palette: colors.first(4) }, 4, 0], [[image, other], { palette: colors.first(3) }, 4, 3], [[image, other], { palette: colors.first(4), optimize: false }, 4, 0],
+       [[image, other], { palette: colors.first(255) }, 256, 255], [[image, other], { palette: colors }, 256, 0], [[clear], { palette: colors.first(255) }, 256, 255],
+       [[image, other].each, { palette: colors.first(255) }, 256, 255], [[image, other].each, { palette: colors }, 256, 0]].each do |frames, options, entries, index|
+        Flipbook.write(path, frames, fps: 10, **options)
+        bytes = File.binread(path)
+        assert_equal [entries, index], [2 << (bytes.getbyte(10) & 7), bytes.getbyte(11)], options.inspect
+        assert_equal [0, 0, 0], bytes.unpack("@#{13 + (index * 3)}C3") if index.positive?
+      end
+    end
   end
 
   def test_gif_reader_rejects_truncated_and_over_limit_files
@@ -645,6 +803,7 @@ class FlipbookTest < Test::Unit::TestCase
       [header, control, image, data, finish] => "invalid APNG frame data", [header, control, first, image, second, ["fdAT", "\0\0\2"], finish] => "invalid APNG frame data",
       [header, control, first, image, second, ["fdAT", [3].pack("N") + data[1].byteslice(4..)], finish] => "APNG chunks are out of order",
       [header, control, first, image, second, ["fdAT", [2].pack("N")], finish] => /\Ainvalid APNG frame: /,
+      **[[3, 0], [0, 2]].to_h { |operation| [[header, control, ["fcTL", first[1].byteslice(0, 24) + operation.pack("C2")], *valid.drop(3)], "unsupported APNG frame operation"] },
       **[[0, 1, 0, 0], [1, 0, 0, 0], [2, 1, 0, 0], [1, 2, 0, 0], [1, 1, 1, 0], [1, 1, 0, 1]].to_h { |numbers| [[header, control, place.call(*numbers), *valid.drop(3)], "APNG frame rectangle is outside the canvas"] }
     }.each { |chunks, expected| assert_operator expected, :===, message.call(build.call(chunks)), chunks.map(&:first).join(" ") }
 
@@ -657,6 +816,19 @@ class FlipbookTest < Test::Unit::TestCase
     # Browsers read a denominator of zero as 100.
     timed = [header, control, ["fcTL", first[1].dup.tap { |bytes| bytes[20, 4] = [7, 0].pack("n2") }], *valid.drop(3)]
     assert_equal [Rational(7, 100), Rational(1, 10)], Flipbook::APNG::Reader.new(build.call(timed)).tap(&:read).delays
+  end
+
+  def test_a_picture_can_change_after_it_was_added
+    Dir.mktmpdir do |directory|
+      [[Flipbook::GIF::Writer, "a.gif"], [Flipbook::APNG::Writer, "a.png"]].each do |kind, name|
+        path = File.join(directory, name)
+        image = Tessel::Image.new(4, 1, fill: "#ff0000")
+        kind.open(path, width: 4, height: 1) do |writer|
+          4.times { |x| writer.add(image.fill_rect(x, 0, 1, 1, "#0000ff"), delay: 0.1) }
+        end
+        assert_equal [1, 2, 3, 4], Flipbook.read(path).map { |frame| frame.bytes.unpack("N*").count(0x0000ffff) }
+      end
+    end
   end
 
   def test_apng_reader_shares_one_palette_among_all_frames
@@ -688,6 +860,9 @@ class FlipbookTest < Test::Unit::TestCase
       old = File.umask(0o027)
       Flipbook.write(path, [solid([255, 0, 0, 255])], fps: 10)
       assert_equal 0o640, File.stat(path).mode & 0o777
+      File.umask(0)
+      Flipbook.write(File.join(directory, "b.gif"), [solid([255, 0, 0, 255])], fps: 10)
+      assert_equal 0o666, File.stat(File.join(directory, "b.gif")).mode & 0o777
       File.chmod(0o755, path)
       Flipbook.write(path, [solid([255, 0, 0, 255])], fps: 10)
       assert_equal 0o755, File.stat(path).mode & 0o777
@@ -716,6 +891,14 @@ class FlipbookTest < Test::Unit::TestCase
 
     assert_equal Tessel::SIGNATURE, writer_io.bytes.byteslice(0, 8)
     assert_equal 1, png_chunks(writer_io.bytes).find { |type, _| type == "acTL" }.last.unpack1("N")
+
+    # A pipe has the methods to move in it, but raises an error.
+    reader, pipe = IO.pipe(binmode: true)
+    writer = Flipbook::APNG::Writer.new(pipe, width: 2, height: 1)
+    writer.add(image, delay: Rational(1, 10))
+    writer.close
+    pipe.close
+    assert_equal writer_io.bytes, reader.read
   end
 
   def test_gif_marks_transparent_pixels
@@ -866,6 +1049,9 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [Rational(4, 150)] * 2, animation.call(0.02, 0.02, 0.02, 0.02).speed(1.5).delays
     assert_equal [Rational(13, 200)], animation.call(0.1, 0.03).speed(2).delays
     assert_equal [Rational(1, 100)] * 2, animation.call(0.005, 0.005).speed(0.5).delays
+    ["20", 0, -1, Float::INFINITY, Float::NAN, Complex(1, 1)].each do |fps|
+      assert_equal "the frame rate must be a positive number", assert_raise(ArgumentError) { animation.call(1, 1).fade(1, fps:) }.message
+    end
   end
 
   def test_resize_keeps_at_least_one_pixel_and_refuses_frames_of_other_sizes
@@ -888,6 +1074,7 @@ class FlipbookTest < Test::Unit::TestCase
     end
     assert_equal [9, 8, 7, 255], half.call(1, 2)
     assert_equal [0, 0, 0, 0], half.call(128, 257)
+    assert_equal [9, 8, 7, 255], half.call(3, 5)
     assert_equal [9, 8, 7, 255], half.call(129, 257)
   end
 
@@ -1187,6 +1374,7 @@ class FlipbookTest < Test::Unit::TestCase
         ["a.gif", [image], { colors: 257 }] => "colors must be between 2 and 256",
         ["a.gif", [image], { colors: 2.5 }] => "colors must be between 2 and 256",
         ["a.gif", [image], { dither: :wavy }] => "unknown dither: wavy; use none, ordered, or floyd_steinberg",
+        ["a.gif", [image], { loop: -1 }] => "loop must be true, false, or an integer from 0 to 65535",
         ["a.gif", [image], { loop: 65_536 }] => "loop must be true, false, or an integer from 0 to 65535",
         ["a.png", [image], { loop: 1 << 32 }] => "loop must be true, false, or an integer from 0 to 4294967295",
         ["a.gif", [image], { fps: nil, delay: 655.36 }] => "GIF frame delays cannot exceed 655.35 seconds",
@@ -1213,7 +1401,7 @@ class FlipbookTest < Test::Unit::TestCase
       [{ width: 0 }, { height: 0 }, { width: largest + 1 }, { height: largest + 1 }].each do |size|
         assert_match(/between 1 and #{largest}/, assert_raise(ArgumentError) { new_writer.(kind, **size) }.message)
       end
-      assert_nothing_raised { new_writer.(kind, width: largest, height: largest) }
+      assert_nothing_raised { [1, largest].each { |side| new_writer.(kind, width: side, height: side, loop: 65_535) } }
 
       writer = new_writer.(kind)
       assert_match(/no frames/, assert_raise(Flipbook::Error) { writer.close }.message)
@@ -1225,11 +1413,14 @@ class FlipbookTest < Test::Unit::TestCase
       assert_raise(IOError) { writer.add(image, delay: 1) }
     end
     red = [[255, 0, 0]]
-    { { transparent_index: 0 } => "transparent_index is only valid with a global palette", { palette: red * 3, transparent_index: 1 } => "transparent_index must be the last palette entry",
+    { { colors: 257 } => "colors must be between 2 and 256", { dither: :wavy } => "unknown dither: wavy; use none, ordered, or floyd_steinberg", { transparent_index: 0 } => "transparent_index is only valid with a global palette", { palette: red * 3, transparent_index: 1 } => "transparent_index must be the last palette entry",
       { palette: red, transparent_index: 0 } => "global palette must include opaque and transparent colors" }.each do |options, message|
       assert_equal message, assert_raise(ArgumentError) { new_writer.(Flipbook::GIF::Writer, **options) }.message
     end
     assert_raise(TypeError) { new_writer.(Flipbook::GIF::Writer, palette: "red") }
+    assert_nothing_raised { new_writer.(Flipbook::GIF::Writer, palette: [[0, 0, 255]] * 256) }
+    assert_equal "palette must contain 1 to 256 colors", assert_raise(ArgumentError) { new_writer.(Flipbook::GIF::Writer, palette: red * 257) }.message
+    [[256, 0, 0], [0, 0, -1], [0.5, 0, 0]].each { |color| assert_raise(TypeError) { new_writer.(Flipbook::GIF::Writer, palette: [color]) } }
   end
 
   def test_command_edits_and_describes_animations
@@ -1264,6 +1455,70 @@ class FlipbookTest < Test::Unit::TestCase
         assert_equal ["", expected], [out, status], arguments.inspect
         assert message.start_with?("flipbook: "), message
       end
+    end
+  end
+
+  def test_resize_notices_a_change_of_any_byte
+    random = Random.new(12)
+    [[12, 6], [12, 5], [9, 20], [14, 4]].each do |width, target|
+      pixels = random.bytes(width * 2 * 4)
+      before = Tessel::Image.from_rgba(width, 2, pixels)
+      pixels.bytesize.times do |index|
+        after = Tessel::Image.from_rgba(width, 2, pixels.dup.tap { |bytes| bytes.setbyte(index, bytes.getbyte(index) ^ 255) })
+        scaler, other = Array.new(2) { Flipbook::Scaler.new(width: target, height: 1) }
+        scaler.scale(before)
+        assert_equal other.scale(after).bytes, scaler.scale(after).bytes, "#{width} to #{target}, byte #{index}"
+      end
+    end
+  end
+
+  def test_photos_keep_their_shape_in_any_orientation
+    omit "needs Tessel 0.5" unless defined?(Tessel::JPEG)
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "a.jpg")
+      size = ->(**options) { Flipbook.read_images([path], fps: 1, **options).frames.first.then { |frame| [frame.width, frame.height] } }
+      jpeg = Tessel::JPEG.encode(Tessel::Image.new(403, 202, fill: "#3366cc"))
+      (1..8).each do |orientation|
+        exif = "Exif\0\0MM\0*".b + [8, 1, 0x112, 3, 1, orientation, 0].pack("NnnnNnn")
+        File.binwrite(path, jpeg.sub("\xFF\xD8".b) { "\xFF\xD8\xFF\xE1".b + [exif.bytesize + 2].pack("n") + exif })
+        assert_equal orientation > 4 ? [[202, 403], [40, 80]] : [[403, 202], [40, 20]], [size.(), size.(width: 40)], orientation.to_s
+      end
+      # Half of nine rows are five, which is more than half of the height.
+      Tessel::Image.new(1000, 9, fill: "#3366cc").write(path)
+      assert_equal [150, 1], size.(width: 150)
+    end
+  end
+
+  def test_photos_are_read_at_least_twice_as_large_as_their_frames
+    scaler = ->(**sides) { Flipbook::Scaler.new(**sides) }
+    # A photo can lie on its side, and then it is as wide as this one is high.
+    assert_equal [1066, 800], scaler.(width: 400).min_size([4000, 3000])
+    assert_equal [800, 600], scaler.(width: 400, height: 300, fit: true).min_size([4000, 3000])
+  end
+
+  def test_reading_images_explains_wrong_arguments_and_warns_about_nothing
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "a.png")
+      Tessel::Image.new(4, 2, fill: "#ff0000").write(path)
+      {
+        -> { Flipbook.read(__FILE__) } => [Flipbook::Error, "#{__FILE__}: not a GIF or APNG file"],
+        -> { Flipbook.read_images(path, fps: 1) } => [TypeError, "paths must be an array"],
+        -> { Flipbook.read_images([], fps: 1) } => [ArgumentError, "at least one image is required"],
+        -> { Flipbook.read_sheet(path, columns: 0, fps: 1) } => [ArgumentError, "columns and rows must be positive integers"],
+        -> { Flipbook.read_sheet(path, columns: 2.0, fps: 1) } => [ArgumentError, "columns and rows must be positive integers"],
+        -> { Flipbook.read_sheet(path, columns: 2, rows: -1, fps: 1) } => [ArgumentError, "columns and rows must be positive integers"],
+        -> { Flipbook.write(File.join(directory, "b.gif"), [1].each, fps: 1) } => [TypeError, "frames must be Tessel::Image values"]
+      }.each do |action, (error, message)|
+        assert_equal message, assert_raise(error, message, &action).message
+      end
+      messages = []
+      Flipbook::Timing.define_singleton_method(:warn) { |message| messages << message }
+      assert_equal [true] * 3, [Flipbook.read_images([path], fps: 100), Flipbook.read_images([path], fps: 100, pad: "#000000"), Flipbook.read_sheet(path, columns: 2, fps: 100)].map(&:loop)
+      Flipbook.write(File.join(directory, "b.png"), [Tessel.read(path)].each, fps: 100)
+      assert_empty messages
+    ensure
+      Flipbook::Timing.singleton_class.remove_method(:warn)
     end
   end
 
@@ -1412,7 +1667,10 @@ class FlipbookTest < Test::Unit::TestCase
     assert_equal [2, 1], [cropped.frames.first.width, cropped.frames.first.height]
     assert_equal colors.rotate(1), cropped.frames.map { |frame| frame[0, 0] }
     assert_equal 3, clip.frames.first.width
-    [[2, 0, 2, 1], [-1, 0, 1, 1], [0, 0, 0, 1], [0.5, 0, 1, 1]].each { |area| assert_raise(ArgumentError) { clip.crop(*area) } }
+    assert_equal frames.map(&:bytes), clip.crop(0, 0, 3, 1).frames.map(&:bytes)
+    [[2, 0, 2, 1], [-1, 0, 1, 1], [0, -1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 2], [0, 0, 0, 1], [0, 0, 1, 0], [0.5, 0, 1, 1]].each do |area|
+      assert_match(/\Athe crop .* must lie inside the 3x1 frame\z/, assert_raise(ArgumentError, area.inspect) { clip.crop(*area) }.message)
+    end
 
     assert_equal [2, 4], [clip.slice(0..1).length, clip.boomerang.size]
     before = clip.frames.map(&:bytes)
