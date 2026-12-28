@@ -71,7 +71,7 @@ end
 
 # Numbers in the names count as numbers, so that frame10.png follows frame9.png.
 def images_in(folder)
-  names = Dir.children(folder).grep(/\A[^.].*\.(?:png|jpe?g|ppm|bmp)\z/i)
+  names = Dir.children(folder).grep(/\A[^.].*\.(?:png|jpe?g|p[bgp]m|bmp)\z/i)
   raise ArgumentError, "no images in #{folder}" if names.empty?
 
   names.sort_by { |name| name.b.scan(/\d+|\D+/).map { |part| part.match?(/\A\d/) ? [0, part.to_i, part] : [1, 0, part] } }.map { |name| File.join(folder, name) }

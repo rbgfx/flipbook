@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Take PGM and PBM images from folders too, with the next version of Tessel.
+
 ## [0.11.0] - 2026-12-28
 
 - Print the help with `flipbook help` too, as the other commands of rbgfx do.
