@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.12.0] - 2026-12-30
 
-- Take PGM and PBM images from folders too, with the next version of Tessel.
+- Take PGM and PBM images from folders too, with Tessel 0.7.0 or newer.
 - Point to `Flipbook.read_images` when the frames of `Flipbook.write` are names of files.
 - Write APNG animations to a pipe, which `Flipbook::APNG::Writer` refused with `Illegal seek`.
 
